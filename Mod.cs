@@ -46,12 +46,12 @@ namespace Cityworks
             SGModAPI.LotBuilt += lot => { HouseNumbers.LotChanged(lot, removed: false); Garages.Refresh(lot); Signage.Refresh(lot); };
             SGModAPI.RoadNetworkChanged += () =>
             {
-                try { Streets.Build(Folder); RoadLabels.Rebuild(); } catch (Exception e) { LogError("Street names: " + e); }
-                HouseNumbers.NumberAll();
+                if (CwFeatures.On(CwFeatures.StreetNames)) try { Streets.Build(Folder); RoadLabels.Rebuild(); } catch (Exception e) { LogError("Street names: " + e); }
+                if (CwFeatures.On(CwFeatures.HouseNumbers)) HouseNumbers.NumberAll();
             };
         }
 
-        public override void OnSceneReady() { CityData.Reset(); Cw.SceneReady(); CwEvents.OnSceneReady(); ZoneStyles.Reset(); Mixed.Reset(); ZoneMemory.Reset(); LotFootprints.Reset(); HouseNumbers.Reset(); Streets.Reset(); Streets.ClearRenames(); RoadLabels.Reset(); Garages.Reset(); Signage.Reset(); UpperRows.Reset(); MapTheme.Reset(); if (!DataManager.loadRequested) try { MapTheme.AddPicker(); } catch (Exception e) { LogError("Theme picker: " + e); }
+        public override void OnSceneReady() { CwFeatures.Refresh(); CityData.Reset(); Cw.SceneReady(); CwEvents.OnSceneReady(); ZoneStyles.Reset(); Mixed.Reset(); Landmarks.Reset(); ZoneMemory.Reset(); LotFootprints.Reset(); HouseNumbers.Reset(); Streets.Reset(); Streets.ClearRenames(); RoadLabels.Reset(); Garages.Reset(); Signage.Reset(); UpperRows.Reset(); MapTheme.Reset(); if (!DataManager.loadRequested) try { MapTheme.AddPicker(); } catch (Exception e) { LogError("Theme picker: " + e); }
         }
 
         // Streets renamed (a new list, the player's own name): labels and house signs follow at once
@@ -67,32 +67,38 @@ namespace Cityworks
         {
             CwEvents.OnCityReady(loadedFromSave);
             MapTheme.ApplyLook();
-            try { ZoneStyles.AddDropdown(); } catch (Exception e) { LogError("Style dropdown: " + e); }   // One failing must not stop the other
-            try { Mixed.AddButton(); if (Census._ != null && Census._.transform.root.GetComponent<Mixed.Ticker>() == null) Census._.transform.root.gameObject.AddComponent<Mixed.Ticker>(); }
+            bool modStyles = Assets._.allBuildingSets.Any(f => f?.lod0Sets != null && f.lod0Sets.Any(st => st != null && !string.IsNullOrEmpty(st.contentID)));
+            if (modStyles || CwFeatures.On(CwFeatures.Styles)) try { ZoneStyles.AddDropdown(); } catch (Exception e) { LogError("Style dropdown: " + e); }   // One failing must not stop the other
+            if (CwFeatures.On(CwFeatures.Mixed)) try { Mixed.AddButton(); if (Census._ != null && Census._.transform.root.GetComponent<Mixed.Ticker>() == null) Census._.transform.root.gameObject.AddComponent<Mixed.Ticker>(); }
             catch (Exception e) { LogError("Mixed zoning: " + e); }
-            try { Streets.Build(Folder); RoadLabels.Rebuild(); } catch (Exception e) { LogError("Street names: " + e); }
-            try { HouseNumbers.Init(Folder); } catch (Exception e) { LogError("House numbers: " + e); }
+            if (CwFeatures.On(CwFeatures.StreetNames)) try { Streets.Build(Folder); RoadLabels.Rebuild(); } catch (Exception e) { LogError("Street names: " + e); }
+            if (CwFeatures.On(CwFeatures.HouseNumbers)) try { HouseNumbers.Init(Folder); } catch (Exception e) { LogError("House numbers: " + e); }
             try { BusStops.Init(); } catch (Exception e) { LogError("Bus stops: " + e); }
-            try { Garages.Init(Folder); } catch (Exception e) { LogError("Garages: " + e); }
-            try { Signage.Init(Folder); } catch (Exception e) { LogError("Signage: " + e); }
+            if (CwFeatures.On(CwFeatures.Garages)) try { Garages.Init(Folder); } catch (Exception e) { LogError("Garages: " + e); }
+            if (CwFeatures.On(CwFeatures.Signage)) try { Signage.Init(Folder); } catch (Exception e) { LogError("Signage: " + e); }
+            if (CwFeatures.On(CwFeatures.Landmarks)) try { LandmarkPanel.Build(); LandmarkLots.ShowAll(); } catch (Exception e) { LogError("Landmarks: " + e); }
         }
 
         public override void OnSettingsUI(SGModSettingsUI ui)
         {
             ui.AddHeader("Cityworks");
-            List<Streets.NameList> lists = Streets.Lists();
-            var labels = new List<string> { "Automatic (a mod's list, else Cityworks')" };
-            labels.AddRange(lists.Select(l => l.name == "Cityworks" ? "Cityworks: natural names" : l.name));
-            int at = settings.streetNames.Length == 0 ? 0 : 1 + Math.Max(0, lists.FindIndex(l => l.name == settings.streetNames));
-            ui.AddDropdown("Street names", labels.ToArray(), at, i =>
-            {
-                settings.streetNames = i <= 0 || i > lists.Count ? "" : lists[i - 1].name;
-                Streets.Choice = settings.streetNames; SGModSettings.Save(this, settings);
-                if (Streets.all.Count > 0) RefreshStreets();    // A city is open: rename now
-            });
-            ui.AddToggle("Show street names", settings.showStreetNames, on =>
-            { settings.showStreetNames = on; RoadLabels.Visible = on; SGModSettings.Save(this, settings); });
-            ui.AddToggle("Show house numbers", settings.showHouseNumbers, on =>
+            bool names = CwFeatures.On(CwFeatures.StreetNames), numbers = CwFeatures.On(CwFeatures.HouseNumbers);
+            if (!names && !numbers) { ui.AddHeader("Street names and house numbers come on with a mod that uses them."); return; }
+            if (names) {
+                List<Streets.NameList> lists = Streets.Lists();
+                var labels = new List<string> { "Automatic (a mod's list, else Cityworks')" };
+                labels.AddRange(lists.Select(l => l.name == "Cityworks" ? "Cityworks: natural names" : l.name));
+                int at = settings.streetNames.Length == 0 ? 0 : 1 + Math.Max(0, lists.FindIndex(l => l.name == settings.streetNames));
+                ui.AddDropdown("Street names", labels.ToArray(), at, i =>
+                {
+                    settings.streetNames = i <= 0 || i > lists.Count ? "" : lists[i - 1].name;
+                    Streets.Choice = settings.streetNames; SGModSettings.Save(this, settings);
+                    if (Streets.all.Count > 0) RefreshStreets();    // A city is open: rename now
+                });
+                ui.AddToggle("Show street names", settings.showStreetNames, on =>
+                { settings.showStreetNames = on; RoadLabels.Visible = on; SGModSettings.Save(this, settings); });
+            }
+            if (numbers) ui.AddToggle("Show house numbers", settings.showHouseNumbers, on =>
             { settings.showHouseNumbers = on; HouseNumbers.Visible = on; SGModSettings.Save(this, settings); });
         }
 
@@ -108,6 +114,8 @@ namespace Cityworks
         // A choice is a token: "" all styles (no change), "vanilla", "pack:<mod title>", "kind:<mod title>/<kind>", or
         // several of those joined by "|" (any of them)
         public static string brush = "";
+        public static string landmark;                 // "landmark:..." while a Landmarks card is the brush (the dropdown keeps its ticks)
+        public static string Current => landmark ?? brush;
         public static List<string> names = new();
         static readonly Dictionary<int, string> lotChoice = new();
         static List<string> tokens = new();
@@ -117,12 +125,18 @@ namespace Cityworks
 
         [Serializable] class Saved { public List<int> lots = new(); public List<string> choices = new(); }
 
-        public static void Reset() { brush = ""; lotChoice.Clear(); tokens = new List<string>(); names = new List<string>(); selected.Clear(); CloseMenu(); box = null; }
+        public static void Reset() { brush = ""; landmark = null; lotChoice.Clear(); tokens = new List<string>(); names = new List<string>(); selected.Clear(); CloseMenu(); box = null; }
         public static IReadOnlyList<string> Tokens => tokens;
         public static string Choice(int lotIndex) => lotChoice.TryGetValue(lotIndex, out string t) ? t : "";
         public static void SetChoice(int lotIndex, string token) { if (string.IsNullOrEmpty(token)) lotChoice.Remove(lotIndex); else lotChoice[lotIndex] = token; }
         public static void SetBrush(string token)
         {
+            if (token != null && token.StartsWith("landmark:"))
+            {
+                landmark = token;
+                if (caption != null) caption.text = Landmarks.ByToken(token)?.Name ?? "Landmark";
+                return;
+            }
             selected.Clear();
             foreach (string t in (token ?? "").Split('|'))
                 if (t.StartsWith("pack:") && packs.TryGetValue(t.Substring(5), out var kinds)) foreach (string k in kinds) selected.Add("kind:" + t.Substring(5) + "/" + k);
@@ -172,8 +186,8 @@ namespace Cityworks
 
         public static void Tag(LotUnit lot)
         {
-            if (brush.Length == 0 || lot == null || lot.data == null) return;
-            lotChoice[lot.data.lotIndex] = brush;
+            if (Current.Length == 0 || lot == null || lot.data == null) return;
+            lotChoice[lot.data.lotIndex] = Current;
         }
 
         public static void Forget(int lotIndex) => lotChoice.Remove(lotIndex);
@@ -183,11 +197,13 @@ namespace Cityworks
         {
             if (lot == null || lot.data == null || lot.data.set == null) return;
             string token = null;
-            if (LotTool._ != null && lot == PreviewLot(LotTool._)) token = brush;     // The zoning preview shows the choice
+            if (LotTool._ != null && lot == PreviewLot(LotTool._)) token = Current;     // The zoning preview shows the choice
             else lotChoice.TryGetValue(lot.data.lotIndex, out token);
             BuildingSets family = Assets._.GetBuildingSets(lot);
             Set[] sets = family?.lod0Sets; if (sets == null) return;
             bool[] ok = Mixed.Allowed(lot, sets);                  // Mixed lots: the "Mixed " styles only; other homes: never those
+            // a landmark lot grows any building of its zone: the landmark replaces it when it is done (LandmarkLots)
+            if (token != null && token.StartsWith("landmark:")) token = "";
             if (string.IsNullOrEmpty(token) && ok == null) return;
             var shared = SharedStarts();
             var desc = sets.Select(s => s == null ? ((string, string)?)null : Describe(s, shared)).ToArray();
@@ -280,8 +296,12 @@ namespace Cityworks
         }
 
         // The brush from the ticks: a mod with every kind ticked becomes "pack:", so styles it adds later count too
+        // leaving zoning, or ticking a style: the landmark brush goes
+        public static void ClearLandmark() { if (landmark == null) return; string b = brush; landmark = null; Sync(); if (packs.Count == 0) brush = b; }
+
         static void Sync()
         {
+            landmark = null;
             var parts = new List<string>();
             if (selected.Contains("vanilla")) parts.Add("vanilla");
             int count = parts.Count; string only = parts.Count == 1 ? "Vanilla" : null;

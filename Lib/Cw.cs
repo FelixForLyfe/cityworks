@@ -50,7 +50,8 @@ namespace Cityworks
         /// <summary>
         /// Whether a library feature works in this game version. A feature whose game method was not found or kept failing
         /// is switched off (and logged once) instead of throwing. Names: "events.speed", "events.tool", "events.props",
-        /// "events.roads", "events.terrain", "events.select", "events.report", "events.map", "landforms", "themes", ...
+        /// "events.roads", "events.terrain", "events.select", "events.budget". For the features mods switch on (street names,
+        /// house numbers, landmarks...), see <see cref="CwFeatures"/>.
         /// </summary>
         public static bool Has(string feature) { lock (features) return features.TryGetValue(feature, out string why) && why == null; }
 

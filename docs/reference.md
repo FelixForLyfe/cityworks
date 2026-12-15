@@ -148,7 +148,8 @@ Everything here may be called from any thread unless noted.
 
 - **`Has(String)`**: Whether a library feature works in this game version. A feature whose game method was not found or kept failing
 is switched off (and logged once) instead of throwing. Names: "events.speed", "events.tool", "events.props",
-"events.roads", "events.terrain", "events.select", "events.report", "events.map", "landforms", "themes", ...
+"events.roads", "events.terrain", "events.select", "events.budget". For the features mods switch on (street names,
+house numbers, landmarks...), see `CwFeatures`.
 
 - **`IsMainThread`**: True on Unity's main thread, where game objects may be touched.
 
@@ -244,6 +245,40 @@ CwEvents.YearStarted += year => Say.Toast("Happy new year " + year);
 - **`YearStarted`**: A year started; the argument is the year number (1 is the second year).
 
 
+## CwFeatures
+
+Which Cityworks features the installed mods use. On its own Cityworks adds only its zoning tools (the picker and the
+remembered zoning choice); every other feature stays off until an active mod asks for it. A mod asks in
+`<mod>/Cityworks/features.txt`, one feature id per line (`#` starts a comment), or by shipping the
+feature's own files: `Cityworks/streetnames.json` turns on street names, `Cityworks/mapthemes/` map themes,
+`Cityworks/landmarks/` landmarks, `signage.txt` shop signs, `roof-corners.txt` roof corners,
+`upper-rows.txt` storey variety and `shared-maps.txt` shared texture maps.
+
+- **`Chimneys`**: Quieter chimney smoke: one home chimney in six smokes, as a thin wood fire.
+
+- **`Garages`**: Garage doors instead of the game's underground parking ramps, on lots in a mod style.
+
+- **`HouseNumbers`**: House numbers on homes (on the prop anchors where a house number plate sits).
+
+- **`Landmarks`**: The Landmarks panel (Cityworks/landmarks/*.json).
+
+- **`MapThemes`**: Map themes (Cityworks/mapthemes/*.json).
+
+- **`Mixed`**: The Mixed zones (shops below, homes above; offices above shops) in the zoning panel.
+
+- **`On(String)`**: True when an active mod uses the feature.
+
+- **`Refresh()`**: Reads the mods again (after mods were turned on or off).
+
+- **`Signage`**: Shop signs, posters and door plates (signage.txt).
+
+- **`StreetNames`**: Street names on the roads, and the names on street signs. Settings > Street names picks the list.
+
+- **`Styles`**: The Style row in the zoning panel. Also on whenever an active mod adds building styles.
+
+- **`Used`**: Every feature in use, with the titles of the mods that use it.
+
+
 ## CwLog
 
 Logging that is safe from any thread (lines from workers are queued to the main thread) and never repeats a
@@ -270,7 +305,7 @@ settings folder, every time the player changes something.
 ```csharp
 public class MySettings { [Setting("Show labels")] public bool labels = true; [Setting("Size", 1, 20)] public float size = 4;
 [Setting("Mode", Choices = new[] { "Calm", "Busy" })] public int mode; public List<string> hidden = new(); }
-static MySettings S;  // in OnLoad: S = CwSettings.Load<MySettings>(this);
+static MySettings S;  // in your [CwEntry] method: S = CwSettings.Load<MySettings>(mod);
 public override void OnSettingsUI(SGModSettingsUI ui) => CwSettings.Build(this, ui, S, () => Apply());
 
 ```
@@ -278,7 +313,7 @@ public override void OnSettingsUI(SGModSettingsUI ui) => CwSettings.Build(this, 
 - **`Build``1(SGCodeMod,SGModSettingsUI,``0,Action)`**: Adds a control for every [Setting] field to the settings page; each change is saved, then
 `changed` runs.
 
-- **`Load``1(SGCodeMod)`**: The mod's settings, or new defaults. Safe to call in OnLoad (it is only file reading).
+- **`Load``1(SGCodeMod)`**: The mod's settings, or new defaults. Call it from your [CwEntry] method or later: in your own OnLoad, Cityworks may not be loaded yet.
 
 - **`Save``1(SGCodeMod,``0)`**: Writes the settings now.
 
@@ -407,12 +442,42 @@ Hotkeys.Register(this, "labels", "Toggle street labels", KeyCode.L, KeyMods.Ctrl
 
 - **`Conflicts()`**: Pairs of hotkeys (from any mod using Cityworks) that share a combination.
 
-- **`Register(SGCodeMod,String,String,UnityEngine.KeyCode,KeyMods,Func{Boolean})`**: Registers a hotkey for your mod (call in OnLoad, as the game's own RegisterKey wants).
+- **`Register(SGCodeMod,String,String,UnityEngine.KeyCode,KeyMods,Func{Boolean})`**: Registers a hotkey for your mod. Call it from your [CwEntry] method: in your own OnLoad, Cityworks may not be loaded yet.
 
 
 ## KeyMods
 
 Which modifier keys a hotkey needs.
+
+
+## LandmarkFile
+
+A landmark a mod gives: a signature building the player zones from the Landmarks panel. The lot grows and works like
+any lot of its zone (jobs, workers, visitors); when its building is done, Cityworks draws the landmark there instead,
+the one of the mod's generated sizes that fits the lot best. One JSON file per landmark in
+`<mod>/Cityworks/landmarks/`.
+
+
+```csharp
+{ "name": "Neuschwanstein Castle", "group": "Castles", "card": "castle.png", "zone": "C", "meshes": "castle", "textures": "burg" }
+
+```
+
+
+`meshes` names a folder in the landmarks folder holding one mesh per size, `<width>x<depth>.bin`
+(metres; written by the mod's own generator, format below). `textures` names a folder in
+`Cityworks/landmarks/textures/` holding `albedo.png`, and optionally `normal.png` and `mask.png`
+(mask: R metallic, G occlusion, B detail, A smoothness). `zone`: C (commercial, the default), R, O or I.
+`card` is the panel picture, square. Groups become the panel's tabs.
+Mesh file: "LMK1", int vertex count, then per vertex 8 floats (position xyz, normal xyz, uv) in Blender space
+(metres, Z up, the front at -Y, the origin at the middle of the ground), three vertices per triangle.
+
+
+## LandmarkPanel
+
+The Landmarks tool: a toolbar button in the bar's empty slot, a tab per landmark group in the sub-bar (as
+Props, Fences and Paths) and the landmarks' cards in the game's decorations box. A card opens the zoning tool on the
+landmark's zone with the landmark as the brush: the player draws the lot, and the landmark stands there once it is built.
 
 
 ## LotKey

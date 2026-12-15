@@ -34,7 +34,7 @@ namespace Cityworks
     /// <code>
     /// public class MySettings { [Setting("Show labels")] public bool labels = true; [Setting("Size", 1, 20)] public float size = 4;
     ///                           [Setting("Mode", Choices = new[] { "Calm", "Busy" })] public int mode; public List&lt;string&gt; hidden = new(); }
-    /// static MySettings S;  // in OnLoad: S = CwSettings.Load&lt;MySettings&gt;(this);
+    /// static MySettings S;  // in your [CwEntry] method: S = CwSettings.Load&lt;MySettings&gt;(mod);
     /// public override void OnSettingsUI(SGModSettingsUI ui) => CwSettings.Build(this, ui, S, () => Apply());
     /// </code>
     /// </summary>
@@ -42,7 +42,7 @@ namespace Cityworks
     {
         const string File_ = "settings.cw.json";
 
-        /// <summary>The mod's settings, or new defaults. Safe to call in OnLoad (it is only file reading).</summary>
+        /// <summary>The mod's settings, or new defaults. Call it from your [CwEntry] method or later: in your own OnLoad, Cityworks may not be loaded yet.</summary>
         public static T Load<T>(SGCodeMod mod) where T : new()
         {
             string path = Path.Combine(mod.SettingsFolder ?? "", File_);

@@ -36,7 +36,7 @@ namespace Cityworks
 
         static readonly List<Hotkey> keys = new();
 
-        /// <summary>Registers a hotkey for your mod (call in OnLoad, as the game's own RegisterKey wants).</summary>
+        /// <summary>Registers a hotkey for your mod. Call it from your [CwEntry] method: in your own OnLoad, Cityworks may not be loaded yet.</summary>
         public static Hotkey Register(SGCodeMod mod, string id, string label, KeyCode key, KeyMods mods = KeyMods.None, Func<bool> when = null)
         {
             var h = new Hotkey { key = SGModAPI.RegisterKey(mod, id, label, key), mods = mods, when = when };

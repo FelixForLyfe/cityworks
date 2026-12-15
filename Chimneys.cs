@@ -54,7 +54,7 @@ namespace Cityworks
     {
         static bool Prefix(object owner, Vector3 position, ref int space)
         {
-            if (!(owner is LotUnit lu) || lu.data == null || Smoke._ == null || Chimneys.Off) return true;
+            if (!(owner is LotUnit lu) || lu.data == null || Smoke._ == null || Chimneys.Off || !CwFeatures.On(CwFeatures.Chimneys)) return true;
             try
             {
                 if (!Chimneys.Domestic(lu)) return true;

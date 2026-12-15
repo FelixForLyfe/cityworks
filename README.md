@@ -1,12 +1,12 @@
 # Cityworks
 
-Cityworks is a code mod for [Citystate Metropolis](https://store.steampowered.com/app/2828020/Citystate_Metropolis/). Players get street names, house numbers, shop signs, shops with homes above them and a say in which building styles a zone uses. Modders get a library that handles the parts every code mod needs.
+Cityworks is a modding library for [Citystate Metropolis](https://store.steampowered.com/app/2828020/Citystate_Metropolis/). On its own it adds two zoning tools: a picker that copies a building's zoning, and a zoning panel that remembers your settings. Mods made with it switch on the rest: street names, house numbers, shop signs, Mixed zones, landmarks, map themes and more. A feature stays off until an installed mod asks for it.
 
 Documentation: **https://felixforlyfe.github.io/cityworks/**
 
 ## For players
 
-Subscribe to Cityworks on the Steam Workshop. Mods that build on it list it as a required item, and Steam installs it with them.
+Subscribe to Cityworks on the Steam Workshop, or to any mod that uses it: those list Cityworks as a required item, and Steam installs it with them.
 
 ## For modders
 
@@ -16,9 +16,12 @@ Reference `Cityworks.dll` from your mod and you get:
 - data saved with the city, per city or per lot;
 - rebindable hotkeys, settings pages and toasts;
 - patches that switch themselves off when a game update removes their method;
-- zoning styles, street names, house numbers and nature themes for new maps.
+- zoning styles, street names, house numbers and nature themes for new maps;
+- landmarks: signature buildings the player zones from a panel of their own, in the size that fits the lot.
 
-Start with [LIBRARY.md](LIBRARY.md) and the example mod in [examples/HelloCityworks](examples/HelloCityworks). [API.md](API.md) covers styles, streets and map themes.
+Content mods need no code: a `Cityworks/features.txt` file and the feature's own files switch features on.
+
+Start with the [guides](https://felixforlyfe.github.io/cityworks/), [LIBRARY.md](LIBRARY.md) and the example mod in [examples/HelloCityworks](examples/HelloCityworks). [API.md](API.md) covers styles, streets and map themes.
 
 ## Building
 

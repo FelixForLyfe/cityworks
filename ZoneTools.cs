@@ -155,14 +155,14 @@ namespace Cityworks
     [HarmonyPatch(typeof(ToolManager), nameof(ToolManager.SwitchTool))]
     static class ZoneMemorySwitchPatch
     {
-        static void Prefix() { ZonePicker.Stop(); ZoneMemory.Save(); }
+        static void Prefix() { ZonePicker.Stop(); ZoneMemory.Save(); ZoneStyles.ClearLandmark(); }
         static void Postfix(string buttonClicked) { if (buttonClicked == "Lot") ZoneMemory.Restore(); }
     }
 
     [HarmonyPatch(typeof(ToolManager), nameof(ToolManager.CloseTools))]
     static class ZoneMemoryClosePatch
     {
-        static void Prefix() { ZonePicker.Stop(); ZoneMemory.Save(); }
+        static void Prefix() { ZonePicker.Stop(); ZoneMemory.Save(); ZoneStyles.ClearLandmark(); }
     }
 
     // The picker beside the zone buttons: click it, then a building, and the zoning panel takes that lot's settings

@@ -1,0 +1,6 @@
+{
+  "title": "Hello Cityworks",
+  "description": "Example client of the Cityworks library: counts how often each lot is rebuilt and greets every new year.",
+  "version": "1.0.0",
+  "dependencies": [ "<Cityworks Workshop id>" ]
+}

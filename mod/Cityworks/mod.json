@@ -1,0 +1,7 @@
+{
+  "id": "8957462a1b0d48cca20008ff3df5bee7",
+  "title": "Cityworks",
+  "description": "Choose which building styles a zone uses. Pick a Style in the zoning panel, then zone: those lots only use that style, also when they grow to a richer class.",
+  "author": "felix",
+  "version": "0.1.0"
+}

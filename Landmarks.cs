@@ -63,7 +63,8 @@ namespace Cityworks
                 if (boxes.TryGetValue(part, out float[] b)) return b;
                 Part p = PartOf(this, part); if (p == null) return boxes[part] = null;
                 b = new[] { float.MaxValue, float.MinValue, float.MaxValue, float.MinValue };
-                for (int k = 0; k < p.v.Length; k += 8) { b[0] = Math.Min(b[0], p.v[k]); b[1] = Math.Max(b[1], p.v[k]); b[2] = Math.Min(b[2], p.v[k + 1]); b[3] = Math.Max(b[3], p.v[k + 1]); }
+                // the walls where they meet the ground (under 2.5 m): roofs, eaves and banners may reach past the cells
+                for (int k = 0; k < p.v.Length; k += 8) if (p.v[k + 2] <= 2.5f) { b[0] = Math.Min(b[0], p.v[k]); b[1] = Math.Max(b[1], p.v[k]); b[2] = Math.Min(b[2], p.v[k + 1]); b[3] = Math.Max(b[3], p.v[k + 1]); }
                 return boxes[part] = b;
             }
             public bool Has(string part) => (kitParts ??= KitDir == null ? new HashSet<string>() : new HashSet<string>(Directory.GetFiles(KitDir, "*.lmk2").Select(Path.GetFileNameWithoutExtension))).Contains(part);
@@ -189,7 +190,7 @@ namespace Cityworks
         }
 
         // how far along the sway picture a UV is (0 at its pole edge, 1 at its fly), or -1 outside it
-        static float Sway(Entry e, float u, float v)
+        internal static float Sway(Entry e, float u, float v)
         {
             float[] r = e.file.sway;
             if (r == null || r.Length < 4 || u < r[0] - 1e-4f || u > r[2] + 1e-4f || v < r[1] - 1e-4f || v > r[3] + 1e-4f) return -1f;
@@ -339,7 +340,13 @@ namespace Cityworks
                 var notes = new System.Text.StringBuilder();
                 if (!SGPackage.TryEncodeTexture(File.ReadAllBytes(png), kind, 8192, map, notes, out chunk, out error))
                 { CityworksMod.Instance.LogWarning($"Landmark {e.file.id} {map}: {error}"); return null; }
-                try { Directory.CreateDirectory(cacheDir); File.WriteAllBytes(cache, chunk); } catch (Exception x) { CityworksMod.Instance.LogWarning("Landmark cache: " + x.Message); }
+                try
+                {   // one copy per sheet: an older one (the sheet was changed since) goes
+                    Directory.CreateDirectory(cacheDir);
+                    foreach (string old in Directory.GetFiles(cacheDir, $"{e.mod.manifest?.id}_{e.file.textures}_{map}_*.bin")) File.Delete(old);
+                    File.WriteAllBytes(cache, chunk);
+                }
+                catch (Exception x) { CityworksMod.Instance.LogWarning("Landmark cache: " + x.Message); }
             }
             if (!SGPackage.TryDecodeTexture(chunk, 0, chunk.Length, map, out Texture2D tex, out error))
             { CityworksMod.Instance.LogWarning($"Landmark {e.file.id} {map}: {error}"); try { File.Delete(cache); } catch { } return null; }
@@ -414,7 +421,7 @@ namespace Cityworks
                 if (g[i, j].exists)
                 {
                     Vector3 r = g[i, j].position - centre;
-                    tiles.Add(new CastlePlanner.Tile { x = Vector3.Dot(r, bx), y = Vector3.Dot(r, by), building = g[i, j].type == (byte)TileType.Building, walk = g[i, j].type == (byte)TileType.WalkingAccess });
+                    tiles.Add(new CastlePlanner.Tile { x = Vector3.Dot(r, bx), y = Vector3.Dot(r, by), building = g[i, j].type == (byte)TileType.Building, walk = g[i, j].type == (byte)TileType.WalkingAccess, gi = i, gj = j });
                 }
             return true;
         }
@@ -457,6 +464,8 @@ namespace Cityworks
                 if (!force && shown.TryGetValue(lu, out Shown had) && had.key.StartsWith(key + " | ")) return true;
                 plan = w >= e.file.minWidth - 0.1f && d >= e.file.minDepth - 0.1f ? CastlePlanner.Make(w, d, tiles, floors, Seed(lu), e.Box) : null;
                 if (plan == null) { Hide(lu); return false; }
+                if (real && lu.data.state == LotState.Built && plan.paint.Count > 0) Fit(lu, e, plan, "built");
+                if (real) ClearTrees(lu, plan);
                 mesh = Landmarks.Build(e, plan, Mathf.Ceil(Mathf.Max(1.5f, centre.y - LowGround(lu) + 1f)), low ? 3f : 0f);
             }
             else
@@ -479,6 +488,7 @@ namespace Cityworks
             var mr = go.GetComponent<MeshRenderer>(); mr.sharedMaterial = mat; mr.shadowCastingMode = ShadowCastingMode.On;
             go.transform.SetPositionAndRotation(centre, rot);
             go.transform.localScale = Vector3.one * scale;
+            if (plan != null) BannerWave.Split(go, mesh, mat, e);
             shown[lu] = new Shown { go = go, key = plan != null ? key + " | " + plan.summary : key };
             if (real && plan != null && Activities._ != null && !Activities._.places.Any(pl => pl != null && pl.lot == lu.data.lotIndex))
             {   // visitors stand on the walkway by the castle, unless the game's own benches are there for them
@@ -532,7 +542,63 @@ namespace Cityworks
         {
             Landmarks.Entry e = EntryOf(lu, false);
             if (e == null || !e.Planned) return false;
-            return !Frame(lu, out _, out _, out float w, out float d, out _) || w < e.file.minWidth - 0.1f || d < e.file.minDepth - 0.1f;
+            return !Frame(lu, out _, out _, out float w, out float d, out var tiles) || w < e.file.minWidth - 0.1f || d < e.file.minDepth - 0.1f
+                || CastlePlanner.Make(w, d, tiles, Floors(e, lu), Seed(lu), e.Box) == null;
+        }
+
+        /// <summary>Paints the lot the way its castle stands: building under the castle, walkway on its court and through its
+        /// gate out to the street. The game's own ground, trees, props and car park then keep out of the walls. The plan
+        /// comes out the same from the new paint.</summary>
+        internal static void Conform(LotUnit lu)
+        {
+            Landmarks.Entry e = EntryOf(lu, false);
+            if (e == null || !e.Planned || !Frame(lu, out _, out _, out float w, out float d, out var tiles)) return;
+            var plan = CastlePlanner.Make(w, d, tiles, Floors(e, lu), Seed(lu), e.Box);
+            if (plan != null) Fit(lu, e, plan, "approved");
+        }
+
+        // The lot takes the castle's shape: building under it, walkway on its court and the path out of its gate. The rest of
+        // the lot goes back to the game, which lays the visitors' car park and the planting there.
+        static void Fit(LotUnit lu, Landmarks.Entry e, CastlePlanner.Plan plan, string when)
+        {
+            LotTile[,] g = lu.data.grid;
+            foreach (var p in plan.paint) lu.UserSetTileType(g[p.gi, p.gj], p.building ? TileType.Building : TileType.WalkingAccess);
+            var keep = new HashSet<(int, int)>(plan.castle.Concat(plan.approach)); int freed = 0;
+            for (int i = 0; i < g.GetLength(0); i++) for (int j = 0; j < g.GetLength(1); j++)
+                    if (g[i, j].exists && g[i, j].userSet && !keep.Contains((i, j))) { lu.UserSetTileType(g[i, j], TileType.Free); freed++; }
+            LotManager.building.UpdateAllTileShapes(lu);
+            if (lu.data.state != LotState.Built) lu.data.SetOccupants(LotBuilding.CountInhabitedBlocks(lu, lu.estate, lu.data.floorsReal));
+            lu.DesignParking();
+            cells.Remove(lu.data.lotIndex);
+            ClearTrees(lu, plan);
+            CityworksMod.Instance.Log($"Landmark {e.file.id} on lot {lu.data.lotIndex} ({when}): {plan.paint.Count} tiles painted to match the castle, {freed} left to the game, {lu.parkingSlots.Count} parking places");
+        }
+
+        // no tree grows through the walls or in the court: the castle's tiles and 5 m round them (a crown is that wide)
+        static void ClearTrees(LotUnit lu, CastlePlanner.Plan plan)
+        {
+            Vector3 mx = lu.data.moveX.normalized, mz = lu.data.moveZ.normalized;
+            foreach (var (gi, gj) in plan.castle)
+            {
+                Vector3 c = lu.data.grid[gi, gj].position;
+                for (int a = -8; a <= 8; a += 2) for (int b = -8; b <= 8; b += 2) FloraMatrix._.ClearFloraAtWorldPosition(c + mx * a + mz * b);
+            }
+        }
+
+        // the lot tiles inside the castle's walls, by lot; planned again when the lot's tiles change
+        static readonly Dictionary<int, (string key, HashSet<(int, int)> set)> cells = new();
+        internal static HashSet<(int, int)> Cells(LotUnit lu)
+        {
+            Landmarks.Entry e = EntryOf(lu, false);
+            if (e == null || !e.Planned || lu.data?.grid == null) return null;
+            var sb = new System.Text.StringBuilder(); foreach (LotTile t in lu.data.grid) sb.Append(t.exists ? (char)('a' + t.type) : '-');
+            string key = sb.ToString();
+            if (cells.TryGetValue(lu.data.lotIndex, out var c) && c.key == key) return c.set;
+            if (!Frame(lu, out _, out _, out float w, out float d, out var tiles)) return null;
+            var plan = CastlePlanner.Make(w, d, tiles, Floors(e, lu), Seed(lu), e.Box);
+            var set = plan == null ? new HashSet<(int, int)>() : new HashSet<(int, int)>(plan.castle);
+            cells[lu.data.lotIndex] = (key, set);
+            return set;
         }
     }
 
@@ -578,14 +644,40 @@ namespace Cityworks
         }
     }
 
-    // A landmark needs no car park: without this the game paints parking for the park lot's 50 jobs over the garden
+    // A landmark's car park is for its visitors, not for the park lot's 50 jobs: a dozen places, which the game lays out
+    // on the ground left free in front of the castle (the castle's own tiles are painted, so its parking keeps off them)
     [HarmonyPatch(typeof(EstateUtils), nameof(EstateUtils.ParkingSlotsRequired))]
     static class LandmarkParkingPatch
     {
         static bool Prefix(LotUnit lu, ref float __result)
         {
             if (lu == null || lu.rci != RCI.S || lu.serviceType != ServiceType.Park) return true;
-            __result = 0f; return false;
+            __result = 12f; return false;
+        }
+    }
+
+    // A castle's grounds get the props that belong there: inside its walls only garden and square furniture (benches,
+    // planters, roses, shrubs, lamps), and nowhere on its lot the playgrounds, pools or solar panels the game lends a
+    // park lot from its home and shop lots
+    [HarmonyPatch(typeof(LotProping), "PlaceProp")]
+    static class LandmarkLotPropsPatch
+    {
+        static readonly string[] never = { "playground", "solar", "pool", "swing", "slide", "trampoline", "satellite", "antenna", "sandbox", "carousel", "basket", "goal" };
+        static readonly string[] garden = { "bench", "bush", "shrub", "rosier", "rose", "hedge", "pot_", "planter", "flower", "plants", "lamp", "fountain", "statue", "tropical", "cypress" };
+        static readonly HashSet<string> seen = new();
+        static bool Prefix(LotUnit lu, GameObject prop, Matrix4x4 matrix)
+        {
+            try
+            {
+                if (prop == null || lu?.data == null || lu.rci != RCI.S || lu.serviceType != ServiceType.Park) return true;
+                var inside = LandmarkLots.Cells(lu); if (inside == null) return true;
+                string n = prop.name.ToLowerInvariant();
+                LotParking.TileAt(lu, matrix.GetColumn(3), out int x, out int z);
+                bool ok = !never.Any(n.Contains) && (!inside.Contains((x, z)) || garden.Any(n.Contains));
+                if (seen.Add(n + ok)) CityworksMod.Instance.Log($"Landmark lot prop {prop.name}: {(ok ? "kept" : "left out")}{(inside.Contains((x, z)) ? " (inside the walls)" : "")}");
+                return ok;
+            }
+            catch (Exception e) { CityworksMod.Instance.LogError("Landmark lot props: " + e); return true; }
         }
     }
 
@@ -656,6 +748,7 @@ namespace Cityworks
             {
                 foreach (LotUnit lu in ZoneStyles.ProvisionalLots(__instance).ToList())
                     if (lu?.data != null && LandmarkLots.TooSmall(lu)) { __instance.CancelProvisionalLot(lu, true); SFX._.PlayUI("wrong"); }
+                    else if (lu?.data != null) LandmarkLots.Conform(lu);
             }
             catch (Exception e) { CityworksMod.Instance.LogError("Landmark approve: " + e); }
         }
@@ -1017,6 +1110,57 @@ namespace Cityworks
                 }
             }
             finally { busy = false; }
+        }
+    }
+
+    /// <summary>A landmark's banners wave: their cloth (the landmark file's sway rectangle) leaves the castle's mesh for a small
+    /// one of its own, whose vertices this moves each frame, more the further from the pole. The game's wind sway only
+    /// shivers a vertex by a few millimetres, too little to see on cloth.</summary>
+    sealed class BannerWave : MonoBehaviour
+    {
+        Mesh mesh; Vector3[] rest, now; float[] w, phase; Renderer rend;
+
+        internal static void Split(GameObject go, Mesh m, Material mat, Landmarks.Entry e)
+        {
+            if (e.file.sway == null) return;
+            Vector3[] v = m.vertices; Vector3[] n = m.normals; Vector2[] uv = m.uv; int[] t = m.triangles;
+            var keep = new List<int>(t.Length); var flag = new List<int>(); var map = new Dictionary<int, int>();
+            var bv = new List<Vector3>(); var bn = new List<Vector3>(); var bu = new List<Vector2>(); var bw = new List<float>();
+            for (int k = 0; k + 2 < t.Length; k += 3)
+            {
+                bool cloth = Landmarks.Sway(e, uv[t[k]].x, uv[t[k]].y) >= 0f && Landmarks.Sway(e, uv[t[k + 1]].x, uv[t[k + 1]].y) >= 0f && Landmarks.Sway(e, uv[t[k + 2]].x, uv[t[k + 2]].y) >= 0f;
+                for (int q = 0; q < 3; q++)
+                {
+                    int a = t[k + q];
+                    if (!cloth) { keep.Add(a); continue; }
+                    if (!map.TryGetValue(a, out int b)) { map[a] = b = bv.Count; bv.Add(v[a]); bn.Add(n[a]); bu.Add(uv[a]); bw.Add(Landmarks.Sway(e, uv[a].x, uv[a].y)); }
+                    flag.Add(b);
+                }
+            }
+            if (flag.Count == 0) return;
+            m.SetTriangles(keep, 0); m.RecalculateBounds();
+            var bm = new Mesh { name = "Landmark banners" };
+            bm.SetVertices(bv); bm.SetNormals(bn); bm.SetUVs(0, bu); bm.SetTriangles(flag, 0); bm.colors32 = new Color32[bv.Count];
+            bm.RecalculateBounds(); var bb = bm.bounds; bb.Expand(2f); bm.bounds = bb; bm.MarkDynamic();
+            var child = new GameObject("Banners (Cityworks)", typeof(MeshFilter), typeof(MeshRenderer));
+            child.transform.SetParent(go.transform, false);
+            child.GetComponent<MeshFilter>().sharedMesh = bm;
+            var r = child.GetComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = ShadowCastingMode.On;
+            var bw2 = child.AddComponent<BannerWave>(); bw2.mesh = bm; bw2.rest = bv.ToArray(); bw2.now = bv.ToArray(); bw2.w = bw.ToArray(); bw2.rend = r;
+            bw2.phase = bv.Select(p => (Mathf.Floor(p.x / 4f) * 1.7f + Mathf.Floor(p.z / 4f) * 2.3f + p.y * 0.05f) % 6.28f).ToArray();   // each banner its own rhythm
+        }
+
+        void Update()
+        {
+            if (mesh == null || !rend.isVisible) return;
+            float t = Time.time;
+            for (int k = 0; k < rest.Length; k++)
+            {   // the cloth flies along the castle's +x (local -x): a travelling wave across it, the fly swinging most
+                float a = w[k], ph = t * 3.1f - a * 4.2f + phase[k];
+                float side = a * (0.32f * Mathf.Sin(ph) + 0.1f * Mathf.Sin(ph * 2.3f + 1.3f));
+                now[k] = rest[k] + new Vector3(a * 0.12f * (1f - Mathf.Cos(ph)), -0.06f * a * Mathf.Sin(ph * 0.7f), side);
+            }
+            mesh.vertices = now; mesh.RecalculateNormals();
         }
     }
 }

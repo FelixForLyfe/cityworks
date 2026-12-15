@@ -10,7 +10,7 @@ You will add one landmark to a content mod: a kit of parts, a texture sheet and 
 
 ## 1. The kit
 
-A planned landmark is built from parts, and only on the tiles the player painted as building. Walkway, vegetation and empty tiles stay the game's: paving, trees and grass. The planner cuts the building tiles into strips and gives each the part that fits it. A big painted area gets a ring of halls around a court terrace with towers on its corners, a two-tile strip a hall, a one-tile line a wall with towers. A walkway path painted through a wing gets a gate passage over it, and through a wall a gate tower. Tall square towers take the back corners and round bastions the front ones, so the castle rises toward its back. The castle planner (`"planner": "castle"`) asks for these parts, by file name:
+A planned landmark is built from parts on the lot the player draws. The building tiles mark out the castle's rectangle; when it reaches the street, the street row stays free as a forecourt. The castle closes in a ring inside that rectangle the way real castles stand: a gatehouse in the front wall where a painted walkway meets it (in the middle when there is none), a tower on every outer corner (round bastions in front, tall square towers or a round keep behind), the palace hall across the back with a bower or a hall at each end of a wide one, halls or curtain walls on the sides, a long wall or a long range of halls split evenly with a tower between, and a raised garden terrace in the court with a fountain inside the gate. Parts sit on their walls' ground footprint, and a part that stops short of the one beside it runs on into it, so the ring has no gap from the street into the court. When the player approves the lot, Cityworks paints its tiles the way the castle stands: building under it, walkway on its court and through its gate out to the street. The game's own trees, lot props and car park then keep out of the walls, and planning the new paint gives the same castle. The castle planner (`"planner": "castle"`) asks for these parts, by file name:
 
 | Part | Files |
 |---|---|
@@ -21,10 +21,10 @@ A planned landmark is built from parts, and only on the tiles the player painted
 | Bower | `bower_st5` |
 | Curtain wall | `curtain_wall_L6` to `curtain_wall_L36`, in 6 m steps. The planner stretches them a little to close a gap |
 | Towers | `corner_tower`, `square_tower`, `round_tower_big`, and `keep_round_H32`, `keep_round_H38` |
-| Gate passages | `passage_D9` (an arch two tiles deep under a hall roof), `passage_D6` (a gate tower one tile deep). The passage runs along y, 6 m wide in x |
+| Gate passages | `passage_D9`, `passage_D9_gate` and `passage_D6` (arches through a wing or a wall, kept for your own planners). The passage runs along y, 6 m wide in x |
 | Court | `fountain`, and garden courts `court_12x12` to `court_36x36` |
 
-Banners: give the landmark file a `"sway"` rectangle `[u0, v0, u1, v1]` in UV. Vertices inside it sway in the game's wind, more the further along u, and Cityworks turns each part's banner to fly along +x of the castle, so every flag flies the same way. Draw the cloth from its pole (u0) to its fly (u1) on the +x side of the pole.
+Banners: give the landmark file a `"sway"` rectangle `[u0, v0, u1, v1]` in UV. Cityworks lifts the cloth inside it out of the castle's mesh and waves it each frame, more the further along u, and turns each part's banner to fly along +x of the castle, so every flag flies the same way. Draw the cloth from its pole (u0) to its fly (u1) on the +x side of the pole.
 
 Draw each part in its own frame: metres, Z up, centred on its origin, its long side along x and its court side facing -y. Save each one as `<part>.lmk2` in a folder inside `Cityworks/landmarks/`, for example `castle-kit/`. The file is plain binary, little-endian:
 
@@ -81,14 +81,14 @@ One JSON file per landmark in `Cityworks/landmarks/`:
 
 ```json
 {
- "name": "Neuschwanstein Castle",
+ "name": "Romanesque Revival Castle",
  "group": "Castles",
  "card": "castle.png",
  "planner": "castle",
  "kit": "castle-kit",
  "textures": "burg",
- "width": 48, "depth": 60,
- "minWidth": 24, "minDepth": 30,
+ "width": 72, "depth": 84,
+ "minWidth": 30, "minDepth": 36,
  "minFloors": 5, "maxFloors": 7,
  "minFootprint": 40
 }
@@ -105,7 +105,7 @@ One JSON file per landmark in `Cityworks/landmarks/`:
 | `width`, `depth` | The lot the tool starts with, in metres |
 | `minWidth`, `minDepth` | The smallest lot it accepts, in metres. A smaller lot gets no landmark and is refused at approval |
 | `minFloors`, `maxFloors` | The height range on the floors slider. The castle uses it for the palace's storeys |
-| `minFootprint` | The least share of the lot built, in percent, so the ring of buildings closes |
+| `minFootprint` | The least share of the lot the footprint slider allows, in percent |
 
 The landmarks folder also switches the Landmarks panel on (see [Switching Cityworks features on](features.html)).
 
@@ -115,7 +115,7 @@ A landmark without a planner comes as whole buildings, one per lot size: `"meshe
 
 ## What the player sees
 
-A castle button in the toolbar's free slot opens a bar with one tab per group. Each tab shows its landmarks as cards. A card opens the landmark's tool: the bar stays, and the lot designer opens at the landmark's lot size, with its sliders held to the minimums. The landmark appears on the lot while the player draws it. Painting tiles plans it again: the castle stands on the building tiles and nowhere else, so you shape it by painting. When the lot is too small, the Style box says so in red.
+A castle button in the toolbar's free slot opens a bar with one tab per group. Each tab shows its landmarks as cards. A card opens the landmark's tool: the bar stays, and the lot designer opens at the landmark's lot size, with its sliders held to the minimums. The landmark appears on the lot while the player draws it, and painting tiles plans it again. When the lot or its painted castle is too small, the Style box says so in red.
 
 Approve, and the lot is built at once. It counts under parks in the budget. People who go out to sit somewhere come to it from three times as far as they would walk to a bench.
 
@@ -123,6 +123,8 @@ Approve, and the lot is built at once. It counts under parks in the budget. Peop
 
 - The choice is saved with the city, and the landmark comes back when the city loads.
 - Each lot gets its own plan, so two castles on the same size of lot still differ.
+- A landmark lot's car park holds a dozen visitor places, on the ground left free in front of the castle. Inside the walls the lot keeps only garden props: benches, planters, shrubs, roses and lamps.
+- Every part in a planned landmark's kit is also a prop in the decorations panel, drawn with the landmark's own textures. Players can set extra towers, walls, halls and gardens around a landmark by hand. The save keeps each one by the id `<landmark token>/<part>`.
 - Bulldozing the lot removes the landmark with it.
 - Without Cityworks the lot keeps the game's own building. List Cityworks as a dependency.
 - Cityworks logs `Landmarks: ...` and `Landmark <id> on lot <n>: ...` in `Player.log`, with the plan it chose, and a warning when a part or texture is missing.

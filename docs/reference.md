@@ -6,6 +6,13 @@ title: API reference
 
 Every public type in Cityworks.dll, from the documentation comments in the source.
 
+## BannerWave
+
+A landmark's banners wave: their cloth (the landmark file's sway rectangle) leaves the castle's mesh for a small
+one of its own, whose vertices this moves each frame, more the further from the pole. The game's wind sway only
+shivers a vertex by a few millimetres, too little to see on cloth.
+
+
 ## Cam
 
 The camera. Main thread.
@@ -19,16 +26,18 @@ The camera. Main thread.
 
 ## CastlePlanner
 
-Plans a castle on the tiles the player painted, the way the game fills a lot: the castle stands on the BUILDING
-tiles and only there; walkway, vegetation and empty tiles stay the game's (paving, trees, grass). The building tiles
-are cut into rectangles, biggest first, and each gets the kit part that fits it: a three-deep strip the palas, a
-two-deep strip a knights' house, the chapel, the keep or the gatehouse on the street, two by two a tower, a one-deep
-run a curtain wall with towers at its ends, a lone tile a tower. Each part turns its court front to the side with
-the most open ground. Coordinates are the kit's: metres, x across the lot, y from the front (-y, the street) to the
-back, rotation in degrees counter-clockwise. No Unity types, so it runs in tests as is.
+Plans a castle the way the real ones stand, from the lot the player drew: the building tiles mark out the castle's
+rectangle (the street row stays a forecourt), and the castle closes around a court inside it. A tower holds every
+outer corner; the gatehouse stands in the front where the path comes in from the street, or in the middle; the
+palas (the great hall) runs across the back, with a bower or a hall at its ends on a wide castle; knights' houses or
+curtain walls make the sides and the front, a long wall split evenly with a tower between; the court gets a raised
+upper terrace against the palas and a paved lower court inside the gate with a fountain. The plan also says how the
+lot's tiles must be painted to match (building under the castle, walkway on the court and through the gate), and
+planning that paint again gives the same castle. Coordinates are the kit's: metres, x across the lot, y from the
+front (-y, the street) to the back, rotation in degrees counter-clockwise. No Unity types, so it runs in tests as is.
 
-- **`Make(Single,Single,Collections.Generic.IList{CastlePlanner.Tile},Int32,Int32,Func{String,Single[]})`**: A castle on the painted tiles (centres in the kit's frame), floors 5 to 7 (the palas's storeys), or
-null when no tile is painted as building.
+- **`Make(Single,Single,Collections.Generic.IList{CastlePlanner.Tile},Int32,Int32,Func{String,Single[]})`**: A castle on the lot's tiles (centres in the kit's frame), floors 5 to 7 (the palas's storeys), or null
+when the painted castle is under 5 by 6 tiles.
 
 
 ## City
@@ -496,6 +505,13 @@ vertices as in LMK1, then the triangles' int indices.
 The Landmarks tool: a toolbar button in the bar's empty slot, a tab per landmark group in the sub-bar (as
 Props, Fences and Paths) and the landmarks' cards in the game's decorations box. A card opens the zoning tool on the
 landmark's zone with the landmark as the brush: the player draws the lot, and the landmark stands there once it is built.
+
+
+## LandmarkProps
+
+Every part of a planned landmark's kit is a prop as well: towers, walls, halls and gardens for the player to set
+round the landmark by hand. The game draws placed props from the shared Prop_0 sheet only, so these draw
+themselves with the landmark's own textures (in the world, as the placing ghost and on the menu card).
 
 
 ## LotKey

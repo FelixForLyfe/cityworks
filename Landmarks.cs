@@ -38,6 +38,7 @@ namespace Cityworks
         public string id, name, group, card, zone = "C", meshes, textures, planner, kit;
         public float width = 48, depth = 60, minWidth = 24, minDepth = 30, minFootprint = 40;
         public int minFloors = 5, maxFloors = 7;
+        public float[] sway;        // a picture's UV rectangle (u0, v0, u1, v1) that waves in the wind, more the further along u: banners (kit parts fly them along +x from the pole)
     }
 
     internal static class Landmarks
@@ -160,11 +161,17 @@ namespace Cityworks
                 Part p0 = PartOf(e, pc0.name); if (p0 == null) continue;
                 Part p = depth > 0f && Founded(pc0.name) ? Footed(p0, depth) : p0; CastlePlanner.Piece pc = pc0;
                 float c = Mathf.Cos(pc.rot * Mathf.Deg2Rad), s = Mathf.Sin(pc.rot * Mathf.Deg2Rad), m = pc.mirror ? -1f : 1f;
-                int b0 = pos.Count;
+                int b0 = pos.Count; var poles = Poles(e, p);
                 for (int k = 0; k < p.v.Length; k += 8)
                 {
                     float x = p.v[k] * pc.sx * m, y = p.v[k + 1], nx = p.v[k + 3] * m / pc.sx, ny = p.v[k + 4];
                     float X = x * c - y * s + pc.x, Y = x * s + y * c + pc.y, NX = nx * c - ny * s, NY = nx * s + ny * c;
+                    if (poles.Count > 0 && Sway(e, p.v[k + 6], p.v[k + 7]) >= 0f)
+                    {   // a banner flies along the castle's +x whatever way its part turns: kept at its pole, not turned with the part
+                        var (px, py) = poles.OrderBy(q => Math.Abs(p.v[k + 1] - q.y) + Math.Max(0f, p.v[k] - q.x - 3.2f) + Math.Max(0f, q.x - p.v[k])).First();
+                        float PX = px * pc.sx * m, PY = py;
+                        X = PX * c - PY * s + pc.x + (p.v[k] - px); Y = PX * s + PY * c + pc.y + (p.v[k + 1] - py); NX = p.v[k + 3]; NY = p.v[k + 4];
+                    }
                     pos.Add(new Vector3(-X, p.v[k + 2], -Y)); nrm.Add(new Vector3(-NX, p.v[k + 5], -NY).normalized); uv.Add(new Vector2(p.v[k + 6], p.v[k + 7]));
                 }
                 for (int t = 0; t + 2 < p.i.Length; t += 3)
@@ -174,9 +181,29 @@ namespace Cityworks
             if (clip > 0f) idx = Clip(pos, nrm, uv, idx, clip);
             var mesh = new Mesh { name = "Landmark " + e.file.id, indexFormat = pos.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(pos); mesh.SetNormals(nrm); mesh.SetUVs(0, uv); mesh.SetTriangles(idx, 0);
-            mesh.colors32 = new Color32[pos.Count];      // black: Better Lit sways a vertex in the wind by its colour, and no colour reads as white
+            var col = new Color32[pos.Count];      // black: Better Lit sways a vertex in the wind by its colour, and no colour reads as white
+            for (int k = 0; k < col.Length; k++) { float w = Sway(e, uv[k].x, uv[k].y); if (w > 0f) { byte b = (byte)(w * 255f); col[k] = new Color32(b, b, b, b); } }
+            mesh.colors32 = col;
             mesh.RecalculateBounds(); mesh.RecalculateTangents();
             return mesh;
+        }
+
+        // how far along the sway picture a UV is (0 at its pole edge, 1 at its fly), or -1 outside it
+        static float Sway(Entry e, float u, float v)
+        {
+            float[] r = e.file.sway;
+            if (r == null || r.Length < 4 || u < r[0] - 1e-4f || u > r[2] + 1e-4f || v < r[1] - 1e-4f || v > r[3] + 1e-4f) return -1f;
+            return Mathf.Clamp01((u - r[0]) / (r[2] - r[0]));
+        }
+
+        // a part's banner poles (kit x, y): where its sway picture starts
+        static List<(float x, float y)> Poles(Entry e, Part p)
+        {
+            var l = new List<(float x, float y)>();
+            if (e.file.sway == null) return l;
+            for (int k = 0; k < p.v.Length; k += 8)
+                if (Sway(e, p.v[k + 6], p.v[k + 7]) is float w && w >= 0f && w < 0.01f && !l.Any(q => Math.Abs(q.x - p.v[k]) < 0.5f && Math.Abs(q.y - p.v[k + 1]) < 0.5f)) l.Add((p.v[k], p.v[k + 1]));
+            return l;
         }
 
         // The triangles cut off at height h (the foundation view while painting): those above go, those across it are cut
@@ -968,5 +995,28 @@ namespace Cityworks
     static class LandmarkBlockPropsLoadPatch
     {
         static bool Prefix(LotUnit lu) => LandmarkLots.EntryOf(lu, false)?.Planned != true;
+    }
+
+    // A park estate (LEI) has no props for a paved 6 m lot cell, which a landmark's walkway tiles ask for, and the game
+    // answers with its big cardboard placeholder. Those cells take a church square's or a fine street's props instead.
+    [HarmonyPatch(typeof(PropsLibrary), nameof(PropsLibrary.GetRandom))]
+    static class LandmarkPlazaPropsPatch
+    {
+        static bool busy;
+        static void Postfix(PropsLibrary __instance, ref GameObject __result, ref int propSize, EstateType estate, PropType propType, Unity.Mathematics.int2 _seed,
+                            int availableSpace, int realFloor, ServiceType service, bool atFront)
+        {
+            if (busy || __result != __instance.PropMissing || estate != EstateType.LEI || propType != PropType.LotCell) return;
+            busy = true;
+            try
+            {
+                foreach (EstateType alt in new[] { EstateType.REL, EstateType.UC, EstateType.AR })
+                {
+                    GameObject g = __instance.GetRandom(alt, propType, _seed, out int ps, availableSpace, false, realFloor, ServiceType.None, atFront);
+                    if (g != null && g != __instance.PropMissing) { __result = g; propSize = ps; return; }
+                }
+            }
+            finally { busy = false; }
+        }
     }
 }

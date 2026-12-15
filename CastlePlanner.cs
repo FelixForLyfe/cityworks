@@ -71,7 +71,7 @@ namespace Cityworks
             squareKind = Pick("square_tower", "square_tower_tent", "square_tower_haube", "square_tower_flat");
             pst = floors >= 6 ? 6 : 5;
 
-            Court(); Corners();
+            Passages(); Court(); Corners();
             for (int guard = 0; guard < 400 && Largest(out int i0, out int j0, out int w, out int h); guard++) Place(i0, j0, w, h);
 
             // visitors stand on the walkway next to the castle, looking at it
@@ -88,7 +88,7 @@ namespace Cityworks
             return plan;
         }
 
-        bool B(int i, int j) => In(i, j) && kind[i, j] == 1;
+        bool B(int i, int j) => In(i, j) && (kind[i, j] >= 5 || kind[i, j] == 1);       // a gate passage (5) and the path on through the castle (6) count as the wing they cross
         int Run(int i, int j, int di, int dj) { int n = 0; while (B(i, j)) { n++; i += di; j += dj; } return n; }   // building tiles from here on
 
         // A big painted area is a castle around a court: the tiles more than two in from its sides (three from its back,
@@ -97,7 +97,7 @@ namespace Cityworks
         {
             var deep = new bool[nx, ny];
             foreach (var (i, j) in Cells())
-                deep[i, j] = B(i, j) && Run(i, j, 0, -1) > 2 && Run(i, j, -1, 0) > 2 && Run(i, j, 1, 0) > 2 && Run(i, j, 0, 1) > 3;
+                deep[i, j] = (kind[i, j] == 1 || kind[i, j] == 6) && Run(i, j, 0, -1) > 2 && Run(i, j, -1, 0) > 2 && Run(i, j, 1, 0) > 2 && Run(i, j, 0, 1) > 3;
             var keep = new bool[nx, ny];
             foreach (var (i, j) in Cells())
                 if (deep[i, j])
@@ -146,7 +146,7 @@ namespace Cityworks
                 foreach (var (dx, dy) in new[] { (1, 1), (-1, 1), (1, -1), (-1, -1) })
                 {   // open to the outside on both sides away from (dx, dy): an outer corner
                     if (B(i - dx, j) || B(i, j - dy)) continue;
-                    if (!B(i + dx, j) || !B(i, j + dy)) continue;            // the end of a single line: the wall puts its tower
+                    if (Run(i, j, dx, 0) < 3 || Run(i, j, 0, dy) < 3) continue;   // only where two wings meet; a strip's end is no corner
                     bool two = In(i + dx, j + dy) && left[i + dx, j] && left[i, j + dy] && left[i + dx, j + dy] && B(i + dx, j + dy)
                                && kind[i + dx, j + dy] == 1 && Run(i, j, dx, 0) >= 4 && Run(i, j, 0, dy) >= 4;
                     var front = dy > 0 ? Dirs[0] : Dirs[2];
@@ -154,9 +154,34 @@ namespace Cityworks
                     {
                         int ci = Math.Min(i, i + dx), cj = Math.Min(j, j + dy);
                         Use(ci, cj, 2, 2);
-                        Fit(Has("round_tower_big") ? "round_tower_big" : squareKind, ci, cj, 2, 2, front, false);
+                        Fit(dy < 0 || !Has("round_tower_big") ? squareKind : "round_tower_big", ci, cj, 2, 2, front, false);   // tall square towers at the back, round bastions in front
                     }
                     else { Use(i, j, 1, 1); Fit(towerKind, i, j, 1, 1, front, false); }
+                    break;
+                }
+            }
+        }
+
+        // a path painted through a wing or a wall gets a gate passage over it: the arch the people walk through, the wing's
+        // roof running on over it (two tiles deep), or a gate tower in a wall (one)
+        void Passages()
+        {
+            var done = new bool[nx, ny];
+            foreach (var (i, j) in Cells())
+            {
+                if (done[i, j] || kind[i, j] != 2) continue;
+                foreach (var (di, dj) in new[] { (0, 1), (1, 0) })           // the path's direction; building on both its sides
+                {
+                    bool Through(int a, int b) => In(a, b) && kind[a, b] == 2 && B(a - dj, b - di) && B(a + dj, b + di);
+                    if (!Through(i, j)) continue;
+                    int n = 0; while (Through(i + n * di, j + n * dj)) { done[i + n * di, j + n * dj] = true; n++; }
+                    string name = n == 1 ? "passage_D6" : "passage_D9";
+                    if (!Has(name)) break;
+                    int len = Math.Min(n, 2), k = B(i - di, j - dj) ? n - len : 0;   // a long path: the passage at its outer end
+                    for (int q = 0; q < n; q++) kind[i + q * di, j + q * dj] = 6;   // the rest runs on inside (into the court)
+                    if (dj == 1) Fit(name, i, j + k, 1, len, (0, -1), false); else Fit(name, i + k, j, len, 1, (1, 0), false);
+                    for (int q = k; q < k + len; q++) kind[i + q * di, j + q * dj] = 5;
+                    if (dj == 1) gateDone = true;                              // a path in from the street is the castle's gate
                     break;
                 }
             }
@@ -253,8 +278,8 @@ namespace Cityworks
                     gateDone = true; Fit(len == 3 ? "gatehouse_W12" : gateKind, r.i, r.j, r.w, r.h, (0, -1));
                     return;
                 }
-                if (len == 3 && !keepDone && Has("keep_round_H32") && R() < 0.35)
-                {   // the keep stands lengthwise, its door and stair to the more open end
+                if (len == 3 && !keepDone && Has("keep_round_H32") && r.j + r.h > ny / 2 && R() < 0.35)
+                {   // the keep (only in the back half, where it does not hide the court) stands lengthwise, its door and stair to the more open end
                     keepDone = true;
                     var ends = alongX ? new[] { Dirs[1], Dirs[3] } : new[] { Dirs[0], Dirs[2] };
                     var end = ends.OrderByDescending(d => Open(r.i, r.j, r.w, r.h, d)).First();
@@ -278,7 +303,7 @@ namespace Cityworks
                 {
                     var (ti, tj) = alongX ? (r.i + e, r.j) : (r.i, r.j + e);
                     var (tx, ty) = Centre(ti, tj);
-                    if (!plan.pieces.Any(p => p.name.Contains("tower") && Math.Abs(p.x - tx) < 7f && Math.Abs(p.y - ty) < 7f)) Fit(towerKind, ti, tj, 1, 1, outside, false);
+                    if (!plan.pieces.Any(p => (p.name.Contains("tower") || p.name.StartsWith("passage")) && Math.Abs(p.x - tx) < 7f && Math.Abs(p.y - ty) < 7f)) Fit(towerKind, ti, tj, 1, 1, outside, false);
                 }
             }
         }

@@ -120,7 +120,7 @@ namespace Cityworks
         static readonly Dictionary<int, string> lotChoice = new();
         static List<string> tokens = new();
 
-        static readonly AccessTools.FieldRef<LotTool, LotUnit> PreviewLot = AccessTools.FieldRefAccess<LotTool, LotUnit>("lotUnitPreview");
+        internal static readonly AccessTools.FieldRef<LotTool, LotUnit> PreviewLot = AccessTools.FieldRefAccess<LotTool, LotUnit>("lotUnitPreview");
         public static readonly AccessTools.FieldRef<LotTool, List<LotUnit>> ProvisionalLots = AccessTools.FieldRefAccess<LotTool, List<LotUnit>>("provisionalLotOrder");
 
         [Serializable] class Saved { public List<int> lots = new(); public List<string> choices = new(); }
@@ -242,6 +242,7 @@ namespace Cityworks
         static readonly List<(Toggle toggle, string pack, string token)> rows = new();
         static Button box;
         static TMP_Text caption;
+        internal static void Caption(string text) { if (caption != null) caption.text = text; }
         static RectTransform blocker;
 
         public static void AddDropdown()

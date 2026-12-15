@@ -17,7 +17,7 @@ Reference `Cityworks.dll` from your mod and you get:
 - rebindable hotkeys, settings pages and toasts;
 - patches that switch themselves off when a game update removes their method;
 - zoning styles, street names, house numbers and nature themes for new maps;
-- landmarks: signature buildings the player zones from a panel of their own, in the size that fits the lot.
+- landmarks: signature buildings with a tool of their own, planned from the lot's painted tiles out of a mod's kit of parts, built without demand and visited by the town.
 
 Content mods need no code: a `Cityworks/features.txt` file and the feature's own files switch features on.
 

@@ -17,6 +17,20 @@ The camera. Main thread.
 - **`Main`**: The game camera.
 
 
+## CastlePlanner
+
+Plans a castle on the tiles the player painted, the way the game fills a lot: the castle stands on the BUILDING
+tiles and only there; walkway, vegetation and empty tiles stay the game's (paving, trees, grass). The building tiles
+are cut into rectangles, biggest first, and each gets the kit part that fits it: a three-deep strip the palas, a
+two-deep strip a knights' house, the chapel, the keep or the gatehouse on the street, two by two a tower, a one-deep
+run a curtain wall with towers at its ends, a lone tile a tower. Each part turns its court front to the side with
+the most open ground. Coordinates are the kit's: metres, x across the lot, y from the front (-y, the street) to the
+back, rotation in degrees counter-clockwise. No Unity types, so it runs in tests as is.
+
+- **`Make(Single,Single,Collections.Generic.IList{CastlePlanner.Tile},Int32,Int32,Func{String,Single[]})`**: A castle on the painted tiles (centres in the kit's frame), floors 5 to 7 (the palas's storeys), or
+null when no tile is painted as building.
+
+
 ## City
 
 The city's numbers and money. Main thread.
@@ -452,25 +466,29 @@ Which modifier keys a hotkey needs.
 
 ## LandmarkFile
 
-A landmark a mod gives: a signature building the player zones from the Landmarks panel. The lot grows and works like
-any lot of its zone (jobs, workers, visitors); when its building is done, Cityworks draws the landmark there instead,
-the one of the mod's generated sizes that fits the lot best. One JSON file per landmark in
-`<mod>/Cityworks/landmarks/`.
+A landmark a mod gives: a signature building with a tool of its own in the Landmarks panel. The player draws its lot
+and paints its tiles as for any lot; the lot is built at once (it needs no demand) and people come to visit it.
+One JSON file per landmark in `<mod>/Cityworks/landmarks/`:
 
 
 ```csharp
-{ "name": "Neuschwanstein Castle", "group": "Castles", "card": "castle.png", "zone": "C", "meshes": "castle", "textures": "burg" }
+{ "name": "Neuschwanstein Castle", "group": "Castles", "card": "castle.png", "planner": "castle", "kit": "castle-kit",
+"textures": "burg", "width": 48, "depth": 60, "minWidth": 24, "minDepth": 30, "minFloors": 5, "maxFloors": 7, "minFootprint": 40 }
 
 ```
 
 
-`meshes` names a folder in the landmarks folder holding one mesh per size, `<width>x<depth>.bin`
-(metres; written by the mod's own generator, format below). `textures` names a folder in
-`Cityworks/landmarks/textures/` holding `albedo.png`, and optionally `normal.png` and `mask.png`
-(mask: R metallic, G occlusion, B detail, A smoothness). `zone`: C (commercial, the default), R, O or I.
-`card` is the panel picture, square. Groups become the panel's tabs.
-Mesh file: "LMK1", int vertex count, then per vertex 8 floats (position xyz, normal xyz, uv) in Blender space
-(metres, Z up, the front at -Y, the origin at the middle of the ground), three vertices per triangle.
+`planner` "castle" plans the building from the painted tiles with the parts in the `kit` folder (one mesh
+per part, format LMK2 below); without a planner, `meshes` names a folder of whole buildings, one per lot size,
+`<width>x<depth>.bin` (format LMK1), and the size that fits the lot best stands there.
+`width`/`depth` are the lot the tool starts with, `minWidth`/`minDepth` (metres), `minFloors` and
+`minFootprint` (percent of the lot built) the least the landmark needs to look right; the tool holds the lot
+designer to them. `textures` names a folder in `Cityworks/landmarks/textures/` holding `albedo.png`, and
+optionally `normal.png` and `mask.png` (R metallic, G occlusion, B detail, A smoothness). `card` is the
+panel picture, square. Groups become the panel's tabs.
+Meshes are in Blender space (metres, Z up, the front at -Y). LMK1: "LMK1", int vertex count, then per vertex 8 floats
+(position xyz, normal xyz, uv), three vertices per triangle. LMK2: "LMK2", int vertex count, int index count, the
+vertices as in LMK1, then the triangles' int indices.
 
 
 ## LandmarkPanel

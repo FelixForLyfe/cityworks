@@ -376,7 +376,7 @@ namespace Cityworks
         }
     }
 
-    // Landmark lots: while the player draws and paints one, the landmark it will get stands on it as a preview; when the
+    // Landmark lots: when the
     // game has registered the lot's finished building, its blocks and lot props leave the renderer and the landmark stands
     // there, the front (the gate) to the street side of the lot. A planned landmark also seats its visitors.
     internal static class LandmarkLots
@@ -522,36 +522,29 @@ namespace Cityworks
             return plan == null ? null : Landmarks.Build(e, plan, Mathf.Ceil(Mathf.Max(1.5f, centre.y - LowGround(lu) + 1f)));
         }
 
-        // While the lot tool is open: the previews follow the drawn and painted lots; a lot under the minimum says so
+        // While the lot tool is open: no castle stands on a lot being drawn (it rises once building starts, like any
+        // building); a lot under the landmark's minimum says so in the caption
         static float nextLook;
         internal static void Preview(LotTool tool)
         {
             if (Time.unscaledTime < nextLook) return;
             nextLook = Time.unscaledTime + 0.15f;
-            var want = new HashSet<LotUnit>();
-            foreach (LotUnit lu in ZoneStyles.ProvisionalLots(tool)) if (lu?.data != null && EntryOf(lu, false) != null) want.Add(lu);
-            LotUnit pv = ZoneStyles.PreviewLot(tool);
             Landmarks.Entry be = Landmarks.ByToken(ZoneStyles.landmark); bool brush = be != null && be.Planned;
             string missing = null;
-            LotUnit over = null;      // the lot under the cursor shows only its foundations, so its tiles can be painted in sight
-            try { over = Raycaster._.RaycastUnfinishedLot(); } catch { }
-            foreach (LotUnit lu in want) if (!Show(lu, false, false, lu == over)) missing = Short(EntryOf(lu, false));
-            if (brush && pv?.data?.grid != null && !want.Contains(pv))
-            {
-                if (pv.rci == RCI.S && Show(pv, false, true)) want.Add(pv); else if (pv.rci == RCI.S) missing ??= Short(be);
-            }
+            foreach (LotUnit lu in ZoneStyles.ProvisionalLots(tool)) if (lu?.data != null && TooSmall(lu)) missing = Short(EntryOf(lu, false));
+            LotUnit pv = ZoneStyles.PreviewLot(tool);
+            if (brush && pv?.data?.grid != null && pv.rci == RCI.S && TooSmall(pv, be)) missing ??= Short(be);
             foreach (LotUnit lu in shown.Keys.ToList())
-                if (lu == null || lu.data == null) Hide(lu);
-                else if (!want.Contains(lu) && lu.data.state == LotState.Provisional) Hide(lu);
-            if (brush) ZoneStyles.Caption(missing ?? Landmarks.ByToken(ZoneStyles.landmark).Name);
+                if (lu == null || lu.data == null || lu.data.state == LotState.Provisional) Hide(lu);
+            if (brush) ZoneStyles.Caption(missing ?? be.Name);
         }
 
         // "Neuschwanstein Castle: 24 x 30 m at least", for a lot under the minimum
         internal static string Short(Landmarks.Entry e) => e == null ? null : $"<color=#E8705A>{e.Name}: {e.file.minWidth:0} x {e.file.minDepth:0} m at least</color>";
 
-        internal static bool TooSmall(LotUnit lu)
+        internal static bool TooSmall(LotUnit lu, Landmarks.Entry e = null)
         {
-            Landmarks.Entry e = EntryOf(lu, false);
+            e ??= EntryOf(lu, false);
             if (e == null || !e.Planned) return false;
             return !Frame(lu, out _, out _, out float w, out float d, out var tiles) || w < e.file.minWidth - 0.1f || d < e.file.minDepth - 0.1f
                 || CastlePlanner.Make(w, d, tiles, Floors(e, lu), Seed(lu), e.Box) == null;

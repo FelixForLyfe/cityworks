@@ -402,6 +402,8 @@ namespace Cityworks
         {
             if (LotManager.lots == null) return;
             foreach (LotUnit lu in LotManager.lots) if (lu?.data != null && lu.data.state == LotState.Built) Show(lu, true);
+            // castles saved before the staff cap keep their old job count, and the game keeps hiring for it
+            foreach (LotUnit lu in LotManager.lots) if (lu?.data != null && lu.data.service == (byte)ServiceType.Park && lu.data.jobs > LandmarkStaffPatch.Staff) lu.data.jobs = LandmarkStaffPatch.Staff;
         }
 
         internal static void Hide(LotUnit lu)

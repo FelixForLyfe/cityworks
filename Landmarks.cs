@@ -27,7 +27,9 @@ namespace Cityworks
     /// <c>minFootprint</c> (percent of the lot built) the least the landmark needs to look right; the tool holds the lot
     /// designer to them. <c>textures</c> names a folder in <c>Cityworks/landmarks/textures/</c> holding <c>albedo.png</c>, and
     /// optionally <c>normal.png</c> and <c>mask.png</c> (R metallic, G occlusion, B detail, A smoothness). <c>card</c> is the
-    /// panel picture, square. Groups become the panel's tabs.
+    /// panel picture, square. Groups become the panel's tabs. <c>quarter</c> (a style token as in the zoning Style box) and
+    /// <c>quarterRadius</c> (metres) grow a quarter round the built landmark: new lots in reach that have no style picked take
+    /// those styles, where their family has them.
     /// Meshes are in Blender space (metres, Z up, the front at -Y). LMK1: "LMK1", int vertex count, then per vertex 8 floats
     /// (position xyz, normal xyz, uv), three vertices per triangle. LMK2: "LMK2", int vertex count, int index count, the
     /// vertices as in LMK1, then the triangles' int indices.
@@ -38,6 +40,8 @@ namespace Cityworks
         public string id, name, group, card, zone = "C", meshes, textures, planner, kit;
         public float width = 48, depth = 60, minWidth = 24, minDepth = 30, minFootprint = 40;
         public int minFloors = 5, maxFloors = 7;
+        public string quarter;      // zoning styles (a style token, e.g. "kind:Pack/Fachwerk|kind:Pack/Altbau") new lots round the built landmark take
+        public float quarterRadius = 350;   // metres from the landmark's lot
         public float[] sway;        // a picture's UV rectangle (u0, v0, u1, v1) that waves in the wind, more the further along u: banners (kit parts fly them along +x from the pole)
     }
 
@@ -386,6 +390,7 @@ namespace Cityworks
         static readonly MethodInfo removeLot = AccessTools.Method(typeof(VPIGBuildingManager), "RemoveLot");
         internal static IEnumerable<LotUnit> Lots => shown.Keys;
         internal static string Summary(LotUnit lu) => shown.TryGetValue(lu, out Shown s) ? s.key : null;
+        internal static bool Any => shown.Count > 0;      // cheap: asked for every lot's area update
         internal static int Count => shown.Count(kv => kv.Key != null && kv.Key.data != null && kv.Key.data.state != LotState.Provisional);
 
         internal static void Reset() { foreach (var s in shown.Values) Destroy(s); shown.Clear(); }
@@ -508,7 +513,7 @@ namespace Cityworks
                     position = new Vector3(-s.x, s.z, -s.y),
                     yaw = Mathf.Atan2(-Mathf.Cos(s.face * Mathf.Deg2Rad), -Mathf.Sin(s.face * Mathf.Deg2Rad)) * Mathf.Rad2Deg
                 }).ToArray();
-                if (seats.Length > 0) Activities._.AddLotPlace(lu, Matrix4x4.TRS(centre, rot, Vector3.one), seats);
+                if (seats.Length > 0) { Activities._.AddLotPlace(lu, Matrix4x4.TRS(centre, rot, Vector3.one), seats); LandmarkSights.NetworkChanged(); }
             }
             if (real || force) CityworksMod.Instance.Log($"Landmark {e.file.id} on lot {lu.data.lotIndex} ({lu.data.state}): lot {w:F0}x{d:F0} m, " + (plan != null ? plan.summary + $", {plan.seats.Count} seats" : $"scale {scale:F2}"));
             return true;

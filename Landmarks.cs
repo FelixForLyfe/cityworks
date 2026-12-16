@@ -652,6 +652,21 @@ namespace Cityworks
 
     // The game has no buildings for park lots (its parks are props): a landmark lot lays out with a school's building
     // family, which never shows, since the landmark stands there instead
+    // A landmark is a park lot, and the game staffs those like a school: one worker per building block at 100 each,
+    // so a castle took 244 workers and cost 24,000 in upkeep. Its staff is capped (saved castles too, through the bill).
+    [HarmonyPatch(typeof(LotData), nameof(LotData.SetOccupants))]
+    static class LandmarkStaffPatch
+    {
+        internal const int Staff = 20;
+        static void Postfix(LotData __instance) { if (__instance.service == (byte)ServiceType.Park && __instance.jobs > Staff) __instance.jobs = Staff; }
+    }
+
+    [HarmonyPatch(typeof(LotData), nameof(LotData.GetServiceCost))]
+    static class LandmarkUpkeepPatch
+    {
+        static void Prefix(LotData __instance, ref int staff) { if (__instance.service == (byte)ServiceType.Park && staff > LandmarkStaffPatch.Staff) staff = LandmarkStaffPatch.Staff; }
+    }
+
     [HarmonyPatch(typeof(Assets), nameof(Assets.GetBuildingSets))]
     static class LandmarkFamilyPatch
     {

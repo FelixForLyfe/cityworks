@@ -4,7 +4,7 @@ title: Adding landmarks
 
 # Adding landmarks
 
-A landmark is a signature building the player asks for on purpose: a castle, a cathedral, a city gate. Cityworks gives landmarks their own toolbar button and panel. A landmark card opens the landmark's own tool. The player draws a lot and paints its tiles in the lot designer, and the landmark plans itself on those tiles. The lot needs no demand: approve it and it gets built at once. The game builds it like any lot, with scaffolds and a crane, block by block. When it stands, people from the town come to visit it, land round it gains value, and a quarter in its style can grow up around it.
+A landmark is a signature building the player asks for on purpose: a castle, a cathedral, a city gate. Cityworks gives landmarks their own toolbar button and panel. A landmark card opens the landmark's own tool. The player draws a lot and paints its tiles in the lot designer, and the landmark plans itself on those tiles. The lot needs no demand: approve it and it gets built at once. The game builds it like any lot, with scaffolds and a crane, block by block. When it stands, people from the town come to visit it, and land round it gains value.
 
 You will add one landmark to a content mod: a kit of parts, a texture sheet and a small JSON file.
 
@@ -90,9 +90,7 @@ One JSON file per landmark in `Cityworks/landmarks/`:
  "width": 72, "depth": 84,
  "minWidth": 30, "minDepth": 36,
  "minFloors": 5, "maxFloors": 7,
- "minFootprint": 40,
- "quarter": "kind:My Town Pack/Old Town|kind:My Town Pack/Townhouse",
- "quarterRadius": 350
+ "minFootprint": 40
 }
 ```
 
@@ -108,8 +106,6 @@ One JSON file per landmark in `Cityworks/landmarks/`:
 | `minWidth`, `minDepth` | The smallest lot it accepts, in metres. A smaller lot gets no landmark and is refused at approval |
 | `minFloors`, `maxFloors` | The height range on the floors slider. The castle uses it for the palace's storeys |
 | `minFootprint` | The least share of the lot the footprint slider allows, in percent |
-| `quarter` | Optional. Zoning styles, written as the Style box's tokens joined by `\|` (`kind:<mod title>/<kind>` or `pack:<mod title>`). New homes and shops near the built landmark take these styles when the player picked none and their building family has them |
-| `quarterRadius` | How far the quarter reaches from the landmark's lot, in metres. 350 by default |
 
 The landmarks folder also switches the Landmarks panel on (see [Switching Cityworks features on](features.html)).
 
@@ -126,7 +122,6 @@ Approve, and the lot is built at once. It counts under parks in the budget.
 A built planned landmark is a sight:
 - **Visitors.** A fifth of the car trips the game sends out shopping from homes within its 2 km shopping reach drive to the nearest landmark instead. They park in its forecourt and drive home after the usual stay. Walkers who go out to sit somewhere come to it from twice as far as they would walk to a bench.
 - **Land value.** The landmark lifts land value round it, the way a fine neighbourhood does, but over a wider area. In a test town, lots 150 to 300 m away went from 6.8 to 22.6 in three minutes of game time, while a control area far away went from 3.5 to 4.5.
-- **Quarter.** With a `quarter` in its file, new lots in reach grow in those styles (homes and shops rebuilt on upgrade too), so an old town fills in round a castle.
 
 ## Good to know
 

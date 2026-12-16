@@ -205,17 +205,10 @@ namespace Cityworks
             bool[] ok = Mixed.Allowed(lot, sets);                  // Mixed lots: the "Mixed " styles only; other homes: never those
             // a landmark lot grows any building of its zone: the landmark replaces it when it is done (LandmarkLots)
             if (token != null && token.StartsWith("landmark:")) token = "";
-            // no style picked, near a built landmark: its quarter's styles, where this family has them (else the game's pick)
-            string quarter = string.IsNullOrEmpty(token) && !(LotTool._ != null && lot == PreviewLot(LotTool._)) ? LandmarkSights.QuarterAt(lot) : null;
-            if (string.IsNullOrEmpty(token) && ok == null && quarter == null) return;
+            if (string.IsNullOrEmpty(token) && ok == null) return;
             var shared = SharedStarts();
             var desc = sets.Select(s => s == null ? ((string, string)?)null : Describe(s, shared)).ToArray();
             List<int> Pick(string t) => Enumerable.Range(0, sets.Length).Where(i => desc[i] != null && (ok == null || ok[i]) && (string.IsNullOrEmpty(t) ? sets[i] != null : Matches(t, desc[i].Value))).ToList();
-            if (quarter != null && Pick(quarter) is var q && q.Count > 0)
-            {
-                if (!q.Contains(lot.data.set[0])) { int qi = q[lot.data.set[0] % q.Count]; lot.data.set[0] = (byte)qi; lot.data.buildingSetID = SGModBuilding.GetID(family, qi); LandmarkSights.quarterLots++; }
-                return;
-            }
             List<int> candidates = Pick(token);
             if (candidates.Count == 0 && !string.IsNullOrEmpty(token))        // Kinds this family lacks: their mods' other styles
                 candidates = Pick(string.Join("|", token.Split('|').Select(t => t.StartsWith("kind:") ? "pack:" + t.Substring(5, t.IndexOf('/') - 5) : t)));

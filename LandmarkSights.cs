@@ -13,28 +13,13 @@ namespace Cityworks
         internal const int TripShare = 30;            // percent of households (fixed per home: the game keeps a home's route)
         internal const float DriveReach = 3f, WalkReach = 2f;   // times the bench radii
         internal const float ValueRadius = 160f, Value = 1.0f;  // splat radius (m); land value term (a top lot gives 0.875)
-        internal static readonly int[] searches = new int[8]; internal static int quarterLots, trips, carTrips, benchCalls, homesInShare, nearestSeen = int.MaxValue;
+        internal static readonly int[] searches = new int[8]; internal static int trips, carTrips, benchCalls, homesInShare, nearestSeen = int.MaxValue;
 
         internal static bool on = true;      // off: the castle stands without its sight effects (for a side-by-side test)
         static readonly System.Reflection.FieldInfo dirtyF = AccessTools.Field(typeof(Activities), "networkDirty");
         // AddLotPlace leaves the walking network as it was, so every home kept its cached bench route (up to 96,000 ticks)
         // and nobody ever looked again: the new benches join the network and the routes are searched afresh
         internal static void NetworkChanged() { try { dirtyF.SetValue(Activities._, true); } catch (Exception e) { CityworksMod.Instance.LogWarning("Landmark places: " + e.Message); } }
-
-        // The quarter a new lot at this spot grows in: the style token of the nearest built landmark that reaches it
-        internal static string QuarterAt(LotUnit lot)
-        {
-            if (!on || lot?.data == null || !LandmarkLots.Any || lot.rci == RCI.S) return null;
-            string token = null; float best = float.MaxValue;
-            foreach (LotUnit s in LandmarkLots.Lots)
-            {
-                if (s?.data == null || s == lot || s.data.state == LotState.Provisional) continue;
-                string q = LandmarkLots.EntryOf(s, false)?.file.quarter; if (string.IsNullOrEmpty(q)) continue;
-                float d = Utils.Distance2D(s.data.center, lot.data.center);
-                if (d < LandmarkLots.EntryOf(s, false).file.quarterRadius && d < best) { best = d; token = q; }
-            }
-            return token;
-        }
 
         internal static bool IsSight(int lot)
         {

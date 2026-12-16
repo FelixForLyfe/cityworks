@@ -494,9 +494,7 @@ per part, format LMK2 below); without a planner, `meshes` names a folder of whol
 `minFootprint` (percent of the lot built) the least the landmark needs to look right; the tool holds the lot
 designer to them. `textures` names a folder in `Cityworks/landmarks/textures/` holding `albedo.png`, and
 optionally `normal.png` and `mask.png` (R metallic, G occlusion, B detail, A smoothness). `card` is the
-panel picture, square. Groups become the panel's tabs. `quarter` (a style token as in the zoning Style box) and
-`quarterRadius` (metres) grow a quarter round the built landmark: new lots in reach that have no style picked take
-those styles, where their family has them.
+panel picture, square. Groups become the panel's tabs.
 Meshes are in Blender space (metres, Z up, the front at -Y). LMK1: "LMK1", int vertex count, then per vertex 8 floats
 (position xyz, normal xyz, uv), three vertices per triangle. LMK2: "LMK2", int vertex count, int index count, the
 vertices as in LMK1, then the triangles' int indices.

@@ -392,7 +392,8 @@ namespace Cityworks
         static void Destroy(Shown s)
         {
             if (s.go == null) return;
-            if (s.go.GetComponent<MeshFilter>()?.sharedMesh is Mesh m && m.name.StartsWith("Landmark ")) UnityEngine.Object.Destroy(m);
+            foreach (MeshFilter f in s.go.GetComponentsInChildren<MeshFilter>(true))     // the castle, its banners, its distance versions
+                if (f.sharedMesh is Mesh m && m.name.StartsWith("Landmark ")) UnityEngine.Object.Destroy(m);
             UnityEngine.Object.Destroy(s.go);
         }
 
@@ -498,6 +499,7 @@ namespace Cityworks
             go.transform.SetPositionAndRotation(centre, rot);
             go.transform.localScale = Vector3.one * scale;
             if (plan != null) BannerWave.Split(go, mesh, mat, e);
+            if (real && plan != null) LandmarkLod.Add(go, mesh, mat);
             shown[lu] = new Shown { go = go, key = plan != null ? key + " | " + plan.summary : key };
             if (real && plan != null && Activities._ != null && !Activities._.places.Any(pl => pl != null && pl.lot == lu.data.lotIndex))
             {   // visitors stand on the walkway by the castle, unless the game's own benches are there for them
@@ -1137,6 +1139,151 @@ namespace Cityworks
                 }
             }
             finally { busy = false; }
+        }
+    }
+
+    /// <summary>A castle's distance version. Its balusters, rails, string courses and sills are a few centimetres across:
+    /// from a little way off they are thinner than a pixel, and DLSS makes such detail glitter. The distance version leaves
+    /// out the raised pieces (connected bits of the mesh) and the flat faces narrower than its limits, from where a
+    /// baluster shrinks to two pixels; the walls behind stay, so nothing opens up.</summary>
+    internal static class LandmarkLod
+    {
+        internal static readonly float[] limits = { 0.35f };      // thinnest raised piece the distance version keeps, m
+        internal static readonly float[] strips = { 0.14f };      // and the narrowest flat face (a band's top, a sill), m
+        const float Shrink = 10f;                                 // LOD heights stay under 1 (Unity clamps them): the group's size is a tenth of the castle's
+
+        internal static void Add(GameObject go, Mesh full, Material mat)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            float[] thick = Thickness(full, out float[] flat), wide = Widths(full); var tris = new List<int>();
+            var lods = new List<LOD>();
+            float size = Mathf.Max(full.bounds.size.x, full.bounds.size.y, full.bounds.size.z);
+            float H(float t) => 2f * size / (t * 1080f);                   // screen share where a piece t m thick is two pixels of 1080
+            float prev = H(0.025f) / Shrink;                              // measured: full detail glitters until balusters are 8 px
+            Renderer[] banners = go.GetComponentsInChildren<Renderer>().Where(r => r.gameObject != go).ToArray();   // banners at every distance
+            lods.Add(new LOD(prev, banners.Prepend(go.GetComponent<Renderer>()).ToArray()));
+            for (int k = 0; k < limits.Length; k++)
+            {
+                Mesh m = Thin(full, thick, flat, wide, limits[k], strips[k], full.name + " far " + (k + 1));
+                tris.Add(m.triangles.Length / 3);
+                var child = new GameObject("Distance " + (k + 1) + " (Cityworks)", typeof(MeshFilter), typeof(MeshRenderer));
+                child.transform.SetParent(go.transform, false);
+                child.GetComponent<MeshFilter>().sharedMesh = m;
+                var r = child.GetComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = ShadowCastingMode.On;
+                float h = k + 1 < limits.Length ? Mathf.Min(prev * 0.8f, H(limits[k] * 2.3f) / Shrink) : 0.0002f;
+                lods.Add(new LOD(h, banners.Prepend(r).ToArray()));
+                prev = h;
+            }
+            var g = go.GetComponent<LODGroup>() ?? go.AddComponent<LODGroup>();
+            foreach (var l in lods.Skip(1)) l.renderers[0].GetComponent<MeshFilter>().sharedMesh.UploadMeshData(true);   // nothing reads them back
+            g.SetLODs(lods.ToArray()); g.localReferencePoint = full.bounds.center; g.size = size / Shrink;    // SetLODs sets the size itself
+            CityworksMod.Instance.Log($"Landmark distance versions: {full.triangles.Length / 3} triangles, then " + string.Join(", ", tris)
+                + $"; built in {sw.ElapsedMilliseconds} ms, switches at screen share {string.Join(", ", g.GetLODs().Select(l => (l.screenRelativeTransitionHeight * Shrink).ToString("0.###")))} of {g.size * Shrink:0} m");
+        }
+
+        // per triangle: the middle extent of the connected piece it belongs to (vertices welded to the millimetre), or
+        // infinity for a flat piece (thinner than 3 cm all through: a picture on a wall)
+        internal static float[] Thickness(Mesh m, out float[] flat)
+        {
+            Vector3[] v = m.vertices; int[] t = m.triangles;
+            var weld = new Dictionary<(int, int, int), int>(); var id = new int[v.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                var key = (Mathf.RoundToInt(v[i].x * 1000f), Mathf.RoundToInt(v[i].y * 1000f), Mathf.RoundToInt(v[i].z * 1000f));
+                if (!weld.TryGetValue(key, out int w)) weld[key] = w = weld.Count;
+                id[i] = w;
+            }
+            var up = new int[weld.Count]; for (int i = 0; i < up.Length; i++) up[i] = i;
+            int Root(int a) { while (up[a] != a) { up[a] = up[up[a]]; a = up[a]; } return a; }
+            void Join(int a, int b) { a = Root(a); b = Root(b); if (a != b) up[a] = b; }
+            for (int k = 0; k + 2 < t.Length; k += 3) { Join(id[t[k]], id[t[k + 1]]); Join(id[t[k]], id[t[k + 2]]); }
+            var lo = new Dictionary<int, Vector3>(); var hi = new Dictionary<int, Vector3>();
+            for (int i = 0; i < v.Length; i++)
+            {
+                int r = Root(id[i]);
+                lo[r] = lo.TryGetValue(r, out Vector3 a) ? Vector3.Min(a, v[i]) : v[i];
+                hi[r] = hi.TryGetValue(r, out Vector3 b) ? Vector3.Max(b, v[i]) : v[i];
+            }
+            var thick = new Dictionary<int, float>(); var low = new Dictionary<int, float>();
+            foreach (var kv in lo)
+            {
+                Vector3 e = hi[kv.Key] - kv.Value; var d = new[] { e.x, e.y, e.z }; Array.Sort(d); low[kv.Key] = d[0];
+                thick[kv.Key] = d[0] < 0.03f ? float.PositiveInfinity : d[0] < 0.15f ? d[1] * 0.75f : d[1];   // a bar (a rail) counts thinner
+            }
+            var o = new float[t.Length / 3]; flat = new float[o.Length];
+            for (int k = 0; k < o.Length; k++) { int r = Root(id[t[k * 3]]); o[k] = thick[r]; flat[k] = low[r]; }
+            return o;
+        }
+
+        // per triangle: the width of the flat face it lies in (its triangles in one plane, joined along shared edges),
+        // twice the area over the outline: a strip's width, about half the narrow side of a squat face
+        internal static float[] Widths(Mesh m)
+        {
+            Vector3[] v = m.vertices; int[] t = m.triangles; int nt = t.Length / 3;
+            var weld = new Dictionary<(int, int, int), int>(); var id = new int[v.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                var key = (Mathf.RoundToInt(v[i].x * 1000f), Mathf.RoundToInt(v[i].y * 1000f), Mathf.RoundToInt(v[i].z * 1000f));
+                if (!weld.TryGetValue(key, out int w)) weld[key] = w = weld.Count;
+                id[i] = w;
+            }
+            var nrm = new Vector3[nt]; var area = new float[nt];
+            for (int k = 0; k < nt; k++)
+            {
+                Vector3 c = Vector3.Cross(v[t[k * 3 + 1]] - v[t[k * 3]], v[t[k * 3 + 2]] - v[t[k * 3]]);
+                area[k] = c.magnitude / 2f; nrm[k] = area[k] > 1e-9f ? c.normalized : Vector3.zero;
+            }
+            var up = new int[nt]; for (int i = 0; i < nt; i++) up[i] = i;
+            int Root(int a) { while (up[a] != a) { up[a] = up[up[a]]; a = up[a]; } return a; }
+            var edges = new Dictionary<(int, int), int>();      // welded edge -> first triangle on it
+            (int, int) E(int a, int b) => a < b ? (a, b) : (b, a);
+            for (int k = 0; k < nt; k++)
+                for (int q = 0; q < 3; q++)
+                {
+                    var e = E(id[t[k * 3 + q]], id[t[k * 3 + (q + 1) % 3]]);
+                    if (!edges.TryGetValue(e, out int o)) { edges[e] = k; continue; }
+                    if (Vector3.Dot(nrm[o], nrm[k]) > 0.999f) { int a = Root(o), b = Root(k); if (a != b) up[a] = b; }
+                }
+            var count = new Dictionary<(int, (int, int)), int>();   // a face's edges: once on its outline, twice inside
+            for (int k = 0; k < nt; k++)
+                for (int q = 0; q < 3; q++)
+                {
+                    var key = (Root(k), E(id[t[k * 3 + q]], id[t[k * 3 + (q + 1) % 3]]));
+                    count[key] = count.TryGetValue(key, out int c) ? c + 1 : 1;
+                }
+            var A = new Dictionary<int, float>(); var P = new Dictionary<int, float>();
+            for (int k = 0; k < nt; k++) { int r = Root(k); A[r] = (A.TryGetValue(r, out float a) ? a : 0f) + area[k]; }
+            var vp = new Vector3[weld.Count]; for (int i = 0; i < v.Length; i++) vp[id[i]] = v[i];
+            foreach (var kv in count) if (kv.Value == 1) P[kv.Key.Item1] = (P.TryGetValue(kv.Key.Item1, out float p) ? p : 0f) + Vector3.Distance(vp[kv.Key.Item2.Item1], vp[kv.Key.Item2.Item2]);
+            var o2 = new float[nt];
+            for (int k = 0; k < nt; k++) { int r = Root(k); o2[k] = P.TryGetValue(r, out float p) && p > 0f ? 2f * A[r] / p : float.PositiveInfinity; }
+            return o2;
+        }
+
+        internal static Mesh Thin(Mesh full, float[] thick, float[] flat, float[] wide, float limit, float strip, string name)
+        {
+            Vector3[] v = full.vertices, n = full.normals; Vector2[] uv = full.uv; Vector4[] tg = full.tangents; Color32[] c = full.colors32; int[] t = full.triangles;
+            var map = new Dictionary<int, int>(); var idx = new List<int>();
+            var pv = new List<Vector3>(); var pn = new List<Vector3>(); var pu = new List<Vector2>(); var pt = new List<Vector4>(); var pc = new List<Color32>();
+            for (int k = 0; k < thick.Length; k++)
+            {
+                if (thick[k] < limit || wide[k] < strip && (flat[k] < 0.35f || Mathf.Abs(n[t[k * 3]].y) > 0.9f)) continue;   // narrow faces: of low pieces (a sill), or flat ones (a band's top), not an arcade's front
+                for (int q = 0; q < 3; q++)
+                {
+                    int a = t[k * 3 + q];
+                    if (!map.TryGetValue(a, out int b))
+                    {
+                        map[a] = b = pv.Count; pv.Add(v[a]); pn.Add(n[a]); pu.Add(uv[a]);
+                        if (tg.Length == v.Length) pt.Add(tg[a]);
+                        if (c.Length == v.Length) pc.Add(c[a]);
+                    }
+                    idx.Add(b);
+                }
+            }
+            var m = new Mesh { name = name, indexFormat = pv.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            m.SetVertices(pv); m.SetNormals(pn); m.SetUVs(0, pu); if (pt.Count == pv.Count) m.SetTangents(pt); if (pc.Count == pv.Count) m.SetColors(pc);
+            m.SetTriangles(idx, 0); m.RecalculateBounds();
+            return m;
         }
     }
 

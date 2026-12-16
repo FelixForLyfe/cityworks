@@ -500,6 +500,14 @@ Meshes are in Blender space (metres, Z up, the front at -Y). LMK1: "LMK1", int v
 vertices as in LMK1, then the triangles' int indices.
 
 
+## LandmarkLod
+
+A castle's distance version. Its balusters, rails, string courses and sills are a few centimetres across:
+from a little way off they are thinner than a pixel, and DLSS makes such detail glitter. The distance version leaves
+out the raised pieces (connected bits of the mesh) and the flat faces narrower than its limits, from where a
+baluster shrinks to two pixels; the walls behind stay, so nothing opens up.
+
+
 ## LandmarkPanel
 
 The Landmarks tool: a toolbar button in the bar's empty slot, a tab per landmark group in the sub-bar (as

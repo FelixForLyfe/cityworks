@@ -107,7 +107,7 @@ namespace Cityworks
             Entry calib = entries.Find(e => e.mask == 0);
             if (calib == null) throw new Exception("no plain block to match");
             var f = new Family();
-            bool flipV = Calibrate(calib, set, f, Path.GetFileNameWithoutExtension(file));
+            bool flipV = Calibrate(calib.sub, calib.shape, calib.data, set, out f.conv, "Roof corners " + Path.GetFileNameWithoutExtension(file));
             string name = Path.GetFileNameWithoutExtension(file);
             foreach (Entry e in entries)
             {
@@ -127,16 +127,16 @@ namespace Cityworks
 
         // The game imports the pack's FBX with its own axes; the plain block in the file is matched against the
         // game's own mesh of that slot to find them (and whether V is flipped), so nothing here assumes them.
-        static bool Calibrate(Entry calib, Set set, Family f, string name)
+        internal static bool Calibrate(int sub, int shape, float[] data, Set set, out Matrix4x4 conv, string name)
         {
-            GameObject go = set.GetSubSet(calib.sub, calib.shape);
+            GameObject go = set.GetSubSet(sub, shape);
             MeshFilter mf = go != null ? go.GetComponentInChildren<MeshFilter>(true) : null;
-            if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) throw new Exception("slot s" + calib.sub + " shape " + calib.shape + " has no readable mesh");
+            if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) throw new Exception("slot s" + sub + " shape " + shape + " has no readable mesh");
             Matrix4x4 toRoot = go.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
             Vector3[] gv = mf.sharedMesh.vertices; Vector3[] gn = mf.sharedMesh.normals; Vector2[] guv = mf.sharedMesh.uv;
             for (int k = 0; k < gv.Length; k++) { gv[k] = toRoot.MultiplyPoint3x4(gv[k]); gn[k] = toRoot.MultiplyVector(gn[k]).normalized; }
             Bounds gb = new Bounds(gv[0], Vector3.zero); foreach (Vector3 p in gv) gb.Encapsulate(p);
-            int nv = calib.data.Length / 8;
+            int nv = data.Length / 8;
             float best = float.MaxValue; Matrix4x4 bestM = Matrix4x4.identity;
             int[][] perms = { new[] { 0, 1, 2 }, new[] { 0, 2, 1 }, new[] { 1, 0, 2 }, new[] { 1, 2, 0 }, new[] { 2, 0, 1 }, new[] { 2, 1, 0 } };
             foreach (int[] pm in perms)
@@ -144,19 +144,19 @@ namespace Cityworks
                 {
                     var m = Matrix4x4.zero; m.m33 = 1;
                     for (int row = 0; row < 3; row++) m[row, pm[row]] = ((s >> row) & 1) == 0 ? 1 : -1;
-                    Bounds b = new Bounds(m.MultiplyPoint3x4(P(calib.data, 0)), Vector3.zero);
-                    for (int k = 1; k < nv; k++) b.Encapsulate(m.MultiplyPoint3x4(P(calib.data, k)));
+                    Bounds b = new Bounds(m.MultiplyPoint3x4(P(data, 0)), Vector3.zero);
+                    for (int k = 1; k < nv; k++) b.Encapsulate(m.MultiplyPoint3x4(P(data, k)));
                     float err = (b.min - gb.min).magnitude + (b.max - gb.max).magnitude;
                     if (err < best) { best = err; bestM = m; }
                 }
-            f.conv = bestM;
+            conv = bestM;
             // UVs: compare at matching corners (same position and normal)
             float plain = 0, flipped = 0; int used = 0;
             for (int k = 0; k < nv && used < 300; k += Math.Max(1, nv / 300))
             {
-                Vector3 p = bestM.MultiplyPoint3x4(P(calib.data, k)), nrm = bestM.MultiplyVector(new Vector3(calib.data[k * 8 + 3], calib.data[k * 8 + 4], calib.data[k * 8 + 5]));
+                Vector3 p = bestM.MultiplyPoint3x4(P(data, k)), nrm = bestM.MultiplyVector(new Vector3(data[k * 8 + 3], data[k * 8 + 4], data[k * 8 + 5]));
                 // corners at one point can belong to several faces in one plane: the best of them counts
-                Vector2 uv = new Vector2(calib.data[k * 8 + 6], calib.data[k * 8 + 7]), uf = new Vector2(uv.x, 1 - uv.y);
+                Vector2 uv = new Vector2(data[k * 8 + 6], data[k * 8 + 7]), uf = new Vector2(uv.x, 1 - uv.y);
                 float bp = float.MaxValue, bf = float.MaxValue;
                 for (int g = 0; g < gv.Length; g++)
                     if ((gv[g] - p).sqrMagnitude < 4e-6f && Vector3.Dot(gn[g], nrm) > 0.9f)
@@ -165,13 +165,13 @@ namespace Cityworks
                 plain += bp; flipped += bf; used++;
             }
             bool flipV = flipped < plain;
-            CityworksMod.Instance.Log($"Roof corners {name}: axes matched within {best:0.000} m, {used} UV checks, off {(flipV ? flipped : plain) / Math.Max(1, used):0.0000}{(flipV ? " (V flipped)" : "")}");
+            CityworksMod.Instance.Log($"{name}: axes matched within {best:0.000} m, {used} UV checks, off {(flipV ? flipped : plain) / Math.Max(1, used):0.0000}{(flipV ? " (V flipped)" : "")}");
             return flipV;
         }
 
         static Vector3 P(float[] d, int k) => new Vector3(d[k * 8], d[k * 8 + 1], d[k * 8 + 2]);
 
-        static Mesh Build(float[] d, Matrix4x4 conv, bool flipV, string name)
+        internal static Mesh Build(float[] d, Matrix4x4 conv, bool flipV, string name)
         {
             int nv = d.Length / 8;
             var pos = new Vector3[nv]; var nrm = new Vector3[nv]; var uv = new Vector2[nv]; var idx = new int[nv];
@@ -307,7 +307,7 @@ namespace Cityworks
             {
                 var v = RoofCorners.VariantFor(lu, bd, setIndex, subSet, family);
                 if (v == null) return;
-                __result.lod0GeometryId = v.id0; __result.lod1GeometryId = v.id1;
+                __result = new VPIGGeometryPair { lod0GeometryId = v.id0, lod1GeometryId = v.id1, lod1FallbackToLod0 = __result.lod1FallbackToLod0, lod1ResolvedMaterial = __result.lod1ResolvedMaterial };
             }
             catch (Exception e) { CityworksMod.Instance.LogError("Roof corners: " + e); }
             finally { RoofCorners.lastLu = null; }

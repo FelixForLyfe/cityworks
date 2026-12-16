@@ -25,6 +25,8 @@ My Building Pack\
   signage.txt             shop sign list
   signage\                shop sign spots (*.txt)
   upper-rows.txt          upper floor rows
+  block-variants.txt      block variant list
+  variants\               block variant meshes (*.bin)
   Cityworks\
     streetnames.json      street names (see Streets and house numbers)
     mapthemes\            map themes (see Map themes and terrain)
@@ -166,6 +168,25 @@ Middle floors then step through those rows, starting from the game's pick, so ne
 - It applies to residential buildings above the ground floor, and not to single houses or to Mixed lots (they keep their own rows).
 - Design the listed rows to look right under and over each other. Cityworks may put any of them on any middle floor.
 
+## Block variants
+
+A style has eight rows of blocks, so every building of that style on one footprint looks the same. Block variants give the wall blocks other looks: other window frames, surrounds, sills, shutters, doors or timber figures, in the same openings. List in **`block-variants.txt`** the items that have them, and the family file in `variants\` that holds their meshes:
+
+```text
+# <item>=<file in variants\, without .bin>
+Altbau Brick=Altbau
+Altbau Slate=Altbau
+```
+
+Several items (the palettes of one style) can share one file. Each entry in the file is one block: its row, its shape, a **dress** and a **fit**, and its mesh. Cityworks gives each building one dress (dress 0 is the style as drawn) and each storey of it a fit, both picked from the lot, so a building keeps its look through saves and growth while two neighbours of one style differ. Rules:
+
+- Keep the outline of the block and the openings where they are. Props, signs and glass of the original still sit on the variant.
+- Variants share the weathering of the block they vary, so they cost the game's dirt pass nothing.
+- Roof rows of mid-rise styles keep their own pieces. House blocks (walls and roof in one) can vary whole.
+- The first entry of a file is the plain block of its first slot. Cityworks matches the import axes with it, as for roof corners.
+
+The file format is in the Cityworks source (`BlockVariants.cs`, `ReadMesh`).
+
 ## Garages
 
 The game's underground parking (the zoning panel's toggle, and automatic from 10 floors) works on any building that is not a house. For mod styles, Cityworks replaces the game's entrance block, which would be painted with your facade texture, by a garage portal on the street wall. Your pack needs nothing. Leave the street wall of an entrance tile plain enough for a 4.4 m by 3.0 m portal.
@@ -182,7 +203,7 @@ Start a city with your pack and read the log (F7, or `Player.log`). Cityworks wr
 
 ## Good to know
 
-- **Item names are the key.** `signage.txt`, `roof-corners.txt` and `upper-rows.txt` use the name of the package. A typo drops that item without an error.
+- **Item names are the key.** `signage.txt`, `roof-corners.txt`, `upper-rows.txt` and `block-variants.txt` use the name of the package. A typo drops that item without an error.
 - **Files must sit in the mod folder root.** Cityworks looks beside `mod.json`, in the folder of the mod that holds the item.
 - **A pack without these files still works.** Every feature checks for its file and skips what it does not find.
 - **Features appear after the city loads.** Roof corners load when the game builds its building catalog. Signs and numbers come at `CityReady` and after each rebuild.

@@ -65,6 +65,7 @@ namespace Cityworks
 
         public override void OnCityReady(bool loadedFromSave)
         {
+            LandmarkLoadChoicesPatch.loading = false;
             CwEvents.OnCityReady(loadedFromSave);
             MapTheme.ApplyLook();
             bool modStyles = Assets._.allBuildingSets.Any(f => f?.lod0Sets != null && f.lod0Sets.Any(st => st != null && !string.IsNullOrEmpty(st.contentID)));

@@ -326,7 +326,7 @@ namespace Cityworks
 
         // A texture sheet compressed the way the game's mod builder does it, kept in Cityworks' settings folder so the next
         // launch only decodes it.
-        static Texture2D Load(Entry e, string folder, string map, SGPackage.TextureKind kind)
+        internal static Texture2D Load(Entry e, string folder, string map, SGPackage.TextureKind kind, int albedoMips = 6)
         {
             string png = Path.Combine(folder, map + ".png");
             if (!File.Exists(png)) return null;
@@ -348,22 +348,31 @@ namespace Cityworks
                 }
                 catch (Exception x) { CityworksMod.Instance.LogWarning("Landmark cache: " + x.Message); }
             }
-            if (!SGPackage.TryDecodeTexture(chunk, 0, chunk.Length, map, out Texture2D tex, out error))
+            byte[] use = kind == SGPackage.TextureKind.Albedo ? FewMips(chunk, albedoMips) : chunk;     // capped normal/mask mips shimmer (TAA jitter); only colour bleeds visibly
+            if (!SGPackage.TryDecodeTexture(use, 0, use.Length, map, out Texture2D tex, out error))
             { CityworksMod.Instance.LogWarning($"Landmark {e.file.id} {map}: {error}"); try { File.Delete(cache); } catch { } return null; }
             tex.name = $"{e.file.textures}_{map}";
-            return kind == SGPackage.TextureKind.Albedo ? FewMips(tex, 6) : tex;     // capped normal/mask mips shimmer (TAA jitter); only colour bleeds visibly
+            return tex;
         }
 
         // Only the mips whose 6 m cells still keep to themselves: below them the atlas's cells run into each other (white
-        // walls went grey and speckled in the distance)
-        static Texture2D FewMips(Texture2D src, int n)
+        // walls went grey and speckled in the distance). Cut from the encoded sheet, so the game decodes it like any mod
+        // texture: a copy made on the GPU alone had no pixels to upload again when the Textures setting changed (it went yellow)
+        static byte[] FewMips(byte[] chunk, int n)
         {
-            if (src.mipmapCount <= n) return src;
-            var t = new Texture2D(src.width, src.height, src.graphicsFormat, n, UnityEngine.Experimental.Rendering.TextureCreationFlags.MipChain)
-            { name = src.name, filterMode = src.filterMode, anisoLevel = src.anisoLevel, wrapMode = src.wrapMode };
-            for (int m = 0; m < n; m++) Graphics.CopyTexture(src, 0, m, t, 0, m);
-            UnityEngine.Object.Destroy(src);
-            return t;
+            int w = BitConverter.ToInt32(chunk, 4), h = BitConverter.ToInt32(chunk, 8), count = BitConverter.ToInt32(chunk, 12);
+            var fmt = (TextureFormat)BitConverter.ToInt32(chunk, 16);
+            if (n <= 0 || count <= n) return chunk;
+            int len = 0;
+            for (int m = 0; m < n; m++)
+            {
+                int mw = Math.Max(1, w >> m), mh = Math.Max(1, h >> m);
+                len += fmt == TextureFormat.RGBA32 ? mw * mh * 4 : ((mw + 3) / 4) * ((mh + 3) / 4) * (fmt == TextureFormat.DXT1 ? 8 : 16);
+            }
+            var o = new byte[25 + len];
+            Buffer.BlockCopy(chunk, 0, o, 0, 25 + len);
+            BitConverter.GetBytes(n).CopyTo(o, 12); BitConverter.GetBytes(len).CopyTo(o, 21);
+            return o;
         }
     }
 
@@ -602,10 +611,28 @@ namespace Cityworks
         }
     }
 
+    // The game rebuilds a saved city's lots (and their props) before it hands mods their saved data, so a castle lot would
+    // pass for the school it borrows: its roof props and flags would float where that roof was. The choices load here first.
+    [HarmonyPatch(typeof(DataManager), nameof(DataManager.RebuildLots))]
+    static class LandmarkLoadChoicesPatch
+    {
+        internal static bool loading;
+        static void Prefix()
+        {
+            try
+            {
+                loading = true;     // castles go up at city ready (ShowAll), as before
+                string id = CityworksMod.Instance?.Mod?.manifest?.id, folder = DataManager._?.saveFolder;
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(folder)) ZoneStyles.Load(System.IO.Path.Combine(folder, "core", "mods", id));
+            }
+            catch (Exception e) { CityworksMod.Instance.LogError("Landmark choices: " + e); }
+        }
+    }
+
     [HarmonyPatch(typeof(VPIGBuildingManager), nameof(VPIGBuildingManager.RegisterLot))]
     static class LandmarkRegisterPatch
     {
-        static void Postfix(LotUnit lu) { try { if (Landmarks.All.Count > 0 && lu?.data != null && lu.data.state != LotState.Provisional) LandmarkLots.Show(lu, true); } catch (Exception e) { CityworksMod.Instance.LogError("Landmark lot: " + e); } }
+        static void Postfix(LotUnit lu) { try { if (!LandmarkLoadChoicesPatch.loading && Landmarks.All.Count > 0 && lu?.data != null && lu.data.state != LotState.Provisional) LandmarkLots.Show(lu, true); } catch (Exception e) { CityworksMod.Instance.LogError("Landmark lot: " + e); } }
     }
 
     [HarmonyPatch(typeof(VPIGBuildingManager), nameof(VPIGBuildingManager.UnregisterLot))]

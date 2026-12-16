@@ -115,7 +115,7 @@ A landmark without a planner comes as whole buildings, one per lot size: `"meshe
 
 ## What the player sees
 
-A castle button in the toolbar's free slot opens a bar with one tab per group. Each tab shows its landmarks as cards. A card opens the landmark's tool: the bar stays, and the lot designer opens at the landmark's lot size, with its sliders held to the minimums. The landmark appears on the lot while the player draws it, and painting tiles plans it again. When the lot or its painted castle is too small, the Style box says so in red.
+A castle button in the toolbar's free slot opens a bar with one tab per group. Each tab shows its landmarks as cards. A card opens the landmark's tool: the bar stays, and the lot designer opens at the landmark's lot size, with its sliders held to the minimums. The player draws and paints the lot like any other. Once approved, the landmark rises through the game's construction stages, planned from the painted tiles. When the lot or its painted castle is too small, the Style box says so in red.
 
 Approve, and the lot is built at once. It counts under parks in the budget. People who go out to sit somewhere come to it from three times as far as they would walk to a bench.
 

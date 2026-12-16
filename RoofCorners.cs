@@ -138,6 +138,7 @@ namespace Cityworks
             Bounds gb = new Bounds(gv[0], Vector3.zero); foreach (Vector3 p in gv) gb.Encapsulate(p);
             int nv = data.Length / 8;
             float best = float.MaxValue; Matrix4x4 bestM = Matrix4x4.identity;
+            var cands = new List<(float err, Matrix4x4 m)>();
             int[][] perms = { new[] { 0, 1, 2 }, new[] { 0, 2, 1 }, new[] { 1, 0, 2 }, new[] { 1, 2, 0 }, new[] { 2, 0, 1 }, new[] { 2, 1, 0 } };
             foreach (int[] pm in perms)
                 for (int s = 0; s < 8; s++)
@@ -147,8 +148,24 @@ namespace Cityworks
                     Bounds b = new Bounds(m.MultiplyPoint3x4(P(data, 0)), Vector3.zero);
                     for (int k = 1; k < nv; k++) b.Encapsulate(m.MultiplyPoint3x4(P(data, k)));
                     float err = (b.min - gb.min).magnitude + (b.max - gb.max).magnitude;
+                    cands.Add((err, m));
                     if (err < best) { best = err; bestM = m; }
                 }
+            // a block whose bounds look the same mirrored or turned (house blocks) ties on bounds: the turn whose corners land
+            // on the game mesh's corners (same position and normal) wins
+            int bestHits = -1;
+            foreach (var (err, m) in cands)
+            {
+                if (err > best + 0.01f) continue;
+                int hits = 0;
+                for (int k = 0; k < nv; k += Math.Max(1, nv / 200))
+                {
+                    Vector3 p = m.MultiplyPoint3x4(P(data, k)), nrm = m.MultiplyVector(new Vector3(data[k * 8 + 3], data[k * 8 + 4], data[k * 8 + 5]));
+                    for (int g = 0; g < gv.Length; g++)
+                        if ((gv[g] - p).sqrMagnitude < 4e-6f && Vector3.Dot(gn[g], nrm) > 0.9f) { hits++; break; }
+                }
+                if (hits > bestHits) { bestHits = hits; bestM = m; }
+            }
             conv = bestM;
             // UVs: compare at matching corners (same position and normal)
             float plain = 0, flipped = 0; int used = 0;

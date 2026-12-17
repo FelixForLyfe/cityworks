@@ -207,14 +207,28 @@ namespace Cityworks
             bool[] ok = Mixed.Allowed(lot, sets);                  // Mixed lots: the "Mixed " styles only; other homes: never those
             // a landmark lot grows any building of its zone: the landmark replaces it when it is done (LandmarkLots)
             if (token != null && token.StartsWith("landmark:")) token = "";
-            if (string.IsNullOrEmpty(token) && ok == null) return;
+            int floors = lot.isHouse ? 0 : lot.data.floorsReal;
+            bool Fits(int i) => StyleHeights.Of(sets[i]) >= floors;
+            if (string.IsNullOrEmpty(token) && ok == null && lot.data.set[0] < sets.Length && Fits(lot.data.set[0])) return;
             var shared = SharedStarts();
             var desc = sets.Select(s => s == null ? ((string, string)?)null : Describe(s, shared)).ToArray();
             List<int> Pick(string t) => Enumerable.Range(0, sets.Length).Where(i => desc[i] != null && (ok == null || ok[i]) && (string.IsNullOrEmpty(t) ? sets[i] != null : Matches(t, desc[i].Value))).ToList();
+            string packsOf = string.IsNullOrEmpty(token) ? "" : string.Join("|", token.Split('|').Select(t => t.StartsWith("kind:") ? "pack:" + t.Substring(5, t.IndexOf('/') - 5) : t));
             List<int> candidates = Pick(token);
-            if (candidates.Count == 0 && !string.IsNullOrEmpty(token))        // Kinds this family lacks: their mods' other styles
-                candidates = Pick(string.Join("|", token.Split('|').Select(t => t.StartsWith("kind:") ? "pack:" + t.Substring(5, t.IndexOf('/') - 5) : t)));
+            if (candidates.Count == 0 && !string.IsNullOrEmpty(token)) candidates = Pick(packsOf);   // Kinds this family lacks: their mods' other styles
             if (candidates.Count == 0 && ok != null) candidates = Pick("");   // No style of the choice fits the Mixed rule
+            // Grown taller than its styles reach: the fitting styles of the same mods, from the earliest era not older
+            // than the choice (Fachwerk -> Altbau -> Plattenbau), else any fitting style of the family
+            if (candidates.Count > 0 && !candidates.Any(Fits))
+            {
+                int Era(int i) { var d = desc[i].Value; if (d.Item1 == null || !eras.TryGetValue(d.Item1, out var g)) return 99; int e = g.FindIndex(x => x.kinds.Contains(d.Item2)); return e < 0 ? 99 : e; }
+                int from = candidates.Min(Era);
+                var taller = Pick(packsOf).Where(Fits).ToList();
+                if (taller.Count == 0) taller = Pick("").Where(Fits).ToList();
+                var later = taller.Where(i => Era(i) >= from).ToList(); if (later.Count > 0) taller = later;
+                if (taller.Count > 0) { int e1 = taller.Min(Era); candidates = taller.Where(i => Era(i) == e1).ToList(); }
+            }
+            else candidates = candidates.Where(Fits).ToList();
             if (candidates.Count == 0 || candidates.Contains(lot.data.set[0])) return;
             int pick = candidates[lot.data.set[0] % candidates.Count];                       // set[0] is already a stable random
             lot.data.set[0] = (byte)pick;
@@ -250,6 +264,8 @@ namespace Cityworks
         static Button box;
         static TMP_Text caption;
         internal static void Caption(string text) { if (caption != null) caption.text = text; }
+        static string captionText = "All styles";
+        static Color captionColor;
         static RectTransform blocker;
 
         public static void AddDropdown()
@@ -274,13 +290,15 @@ namespace Cityworks
             }
             caption = look.captionText;
             caption.fontSize = Mathf.Min(30f, prt.rect.height * 0.6f);
+            captionColor = caption.color;
             Graphic frame = look.targetGraphic; ColorBlock colors = look.colors; GameObject go = look.gameObject;
             UnityEngine.Object.DestroyImmediate(look);
             box = go.AddComponent<Button>(); box.targetGraphic = frame; box.colors = colors;
             box.onClick.AddListener(ToggleMenu);
-            SGModUIResources.SetTooltip(box, "Cityworks: new zones only use the ticked styles, also when they grow richer");
+            go.AddComponent<FloorWatch>();
+            SGModUIResources.SetTooltip(box, "Cityworks: new zones only use the ticked styles, also when they grow richer. A lot that outgrows its style's height rebuilds in a taller style");
             // The styles on offer: each mod and its kinds (plus the flat list the API hands out)
-            packs.Clear();
+            packs.Clear(); folders.Clear();
             var shared = SharedStarts();
             foreach (BuildingSets f in Assets._.allBuildingSets)
             {
@@ -300,7 +318,6 @@ namespace Cityworks
             foreach (var p in packs)
                 try { if (folders.TryGetValue(p.Key, out string folder)) SortByEra(p.Key, p.Value, Path.Combine(folder, "eras.txt")); }
                 catch (Exception e) { CityworksMod.Instance.LogError("Style eras: " + e.Message); }
-            folders.Clear();
             names = new List<string> { "All styles", "Vanilla" }; tokens = new List<string> { "", "vanilla" };
             foreach (var p in packs)
             {
@@ -360,7 +377,8 @@ namespace Cityworks
                 count += on.Count;
             }
             brush = string.Join("|", parts);
-            if (caption != null) caption.text = parts.Count == 0 ? "All styles" : parts.Count == 1 ? only : count + " styles";
+            captionText = parts.Count == 0 ? "All styles" : parts.Count == 1 ? only : count + " styles";
+            ShowCaption();
             foreach (var (toggle, pack, token) in rows)
             {
                 if (toggle == null) continue;
@@ -388,6 +406,34 @@ namespace Cityworks
             else if (token.StartsWith("era:")) foreach (string k in EraKinds(pack, token.Substring(token.IndexOf('/') + 1))) { if (on) selected.Add("kind:" + pack + "/" + k); else selected.Remove("kind:" + pack + "/" + k); }
             else if (on) selected.Add(token); else selected.Remove(token);
             Sync();
+        }
+
+        // The caption warns when the zoning's max floors is above what every ticked style reaches
+        static void ShowCaption()
+        {
+            if (caption == null || landmark != null) return;
+            int most = BrushHeight(), want = LotDesigner._ != null ? LotDesigner._.maxFloorReal : 0;
+            caption.text = most < want ? captionText + " (max " + most + ")" : captionText;
+            caption.color = most < want ? new Color(1f, 0.72f, 0.3f) : captionColor;
+        }
+
+        static int BrushHeight()
+        {
+            if (brush.Length == 0) return int.MaxValue;
+            int most = 0;
+            foreach (string t in brush.Split('|'))
+            {
+                if (!t.StartsWith("kind:")) return int.MaxValue;              // vanilla or a whole mod: no limit
+                int sl = t.IndexOf('/');
+                most = Math.Max(most, folders.TryGetValue(t.Substring(5, sl - 5), out string f) ? StyleHeights.Of(f, t.Substring(sl + 1)) : int.MaxValue);
+            }
+            return most;
+        }
+
+        class FloorWatch : MonoBehaviour
+        {
+            int last = -1;
+            void Update() { int f = LotDesigner._ != null ? LotDesigner._.maxFloorReal : 0; if (f != last) { last = f; ShowCaption(); } }
         }
 
         static void ToggleMenu() { if (blocker != null) CloseMenu(); else OpenMenu(); }

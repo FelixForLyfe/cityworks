@@ -46,6 +46,8 @@ Some features switch on when your mod ships the files they read. You don't need 
 | `signage.txt` | `signage` |
 | `roof-corners.txt` | roof corners |
 | `upper-rows.txt` | varied upper floors |
+| `eras.txt` | style eras in the Style list |
+| `floors.txt` | how tall each style gets |
 | `shared-maps.txt` | shared texture maps |
 
 Bus shelters need no file: Cityworks puts a prop named `Bus Shelter` at the game's bus stops when an active mod has one.

@@ -25,6 +25,8 @@ My Building Pack\
   signage.txt             shop sign list
   signage\                shop sign spots (*.txt)
   upper-rows.txt          upper floor rows
+  eras.txt                style eras for the Style list
+  floors.txt              how tall each style gets
   block-variants.txt      block variant list
   variants\               block variant meshes (*.bin)
   Cityworks\
@@ -151,6 +153,29 @@ Rules:
 - A family needs both Mixed items and plain items. A family that holds Mixed items or plain items, but not both, gets no rule, so every lot there uses all of its styles.
 - Cityworks counts one shop (3 jobs) for each building cell of a Mixed lot, so give every ground-floor cell a shop front.
 - Add the sign spots for these items in `signage.txt`, so the shop fronts carry fascia boards and posters.
+
+## Eras and heights
+
+List in **`eras.txt`** the era of each style, oldest era first. The Style list then groups your styles under one heading per era. Each heading folds open, and ticking it ticks every style of that era:
+
+```text
+# <style>=<era>
+Fachwerk=Before 1900
+Altbau=1900-1930
+Glass Tower=1990 to today
+```
+
+List in **`floors.txt`** the most floors each style reaches:
+
+```text
+# <style>=<most floors>
+Fachwerk=4
+Altbau=6
+```
+
+A lot keeps its style while it grows up to that height. A lot that grows taller rebuilds in a style that fits: first from the same mod, from the earliest era no older than the lot's own. A style you leave out has no limit. The Style box turns orange and shows the limit when the zoning's max floors is above every ticked style.
+
+In both files, `<style>` is the item name with or without its last word, so `Fachwerk` covers `Fachwerk Brick` and `Fachwerk Slate`.
 
 ## Varied upper floors
 

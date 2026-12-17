@@ -106,6 +106,8 @@ The shape fields are `height`, `width`, `taper` (0 to 1, narrows the crown towar
 
 Slots and sources must be tree species, and each slot may be used once per theme. A city saved with the theme shows the slot's own species again when the theme is missing.
 
+Every tree species from every installed theme also gets a species of its own and a button in the tree tool (Terrain > Flora), so players can plant it on any map. Its tooltip shows your `name`. Boulders (`"mesh": "boulder"`) stay out of the menu. Cityworks numbers these species in the order it first meets them and keeps the numbers in `Cityworks/flora-ids.txt` in the game's data folder, because cities save trees by number. A city with planted theme trees needs the theme mod to show them.
+
 ## Land: landforms, dunes and terraces
 
 ```json

@@ -4,7 +4,7 @@ title: Switching Cityworks features on
 
 # Switching Cityworks features on
 
-Cityworks installed on its own adds two zoning tools: the picker and the remembered zoning choice. Everything else stays off until an active mod asks for it. A player who installs your mod gets the features your mod uses, and nothing more. Remove your mod and those features switch off again.
+Cityworks installed on its own adds the pickers (zoning, roads and utilities), the remembered zoning choice and the speed keys. Everything else stays off until an active mod asks for it. A player who installs your mod gets the features your mod uses, and nothing more. Remove your mod and those features switch off again.
 
 This guide shows how a content mod asks for a feature, and how a code mod checks which features are on.
 

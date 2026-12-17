@@ -306,11 +306,15 @@ namespace Cityworks
                         float run = peaks * (1.0f + 0.5f * Noise(gx / 20f, gz / 20f, v.seed + 49)) * (0.8f + 0.2f * scale);   // the wall's width: ~45 degrees, uneven
                         float rim = half + run, band = v.band;
                         float h;
-                        if (r < half) { h = Math.Min(T[i], B + (E - B) * (float)Math.Pow(r / half, 3)); touched[i] = true; }      // the floor: flat, steep sides
+                        if (r < half)                                                                                    // the floor: flat, steep sides
+                        {
+                            h = Math.Min(T[i], B + (E - B) * (float)Math.Pow(r / half, 3)); touched[i] = true;
+                            if (s < v.mouth && D[i] <= 0f) h = T[i] + (h - T[i]) * Smooth(0f, v.mouth, s);           // out at sea the trough shoals into the sea floor
+                        }
                         else if (r < rim)
                         {
                             float u = (r - half) / run; h = E + Math.Max(peaks, (T[i] - E) * 0.9f) * (1f - (float)Math.Pow(1f - u, 1.8));   // the wall
-                            if (T[i] <= sea && D[i] <= 0f && r > half * 1.3f) { keep[i] = true; h = T[i]; } else touched[i] = true;
+                            if (T[i] <= sea && D[i] <= 0f) { keep[i] = true; h = T[i]; } else touched[i] = true;   // walls stop at the shore: none out in the sea
                         }
                         else if (r < rim + band)
                         {

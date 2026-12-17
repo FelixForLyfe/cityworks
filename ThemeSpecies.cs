@@ -97,11 +97,129 @@ namespace Cityworks
                 if (!b.name.StartsWith("flora_") || !int.TryParse(b.name.Substring(6), out int id)) continue;
                 var img = b.GetComponent<UnityEngine.UI.Image>(); var tip = b.GetComponent<ToolTipTrigger>(); if (img == null || tip == null) continue;
                 if (!menuOriginal.ContainsKey(b.gameObject)) menuOriginal[b.gameObject] = (img.sprite, tip.detail);
+                if (extra.TryGetValue(id, out Def x))
+                {   // a species of its own: hidden while the map's theme already shows it in a borrowed slot
+                    b.gameObject.SetActive(!bySlot.Values.Any(v => v.name == x.name));
+                    string xn = x.name; tip.detail = () => xn;
+                    if (icons.TryGetValue(x.ToString(), out Sprite xs) && xs != null) img.sprite = xs; else iconQueue.Add((id, x, img));
+                    continue;
+                }
                 if (!bySlot.TryGetValue(id, out Def d)) { (img.sprite, tip.detail) = menuOriginal[b.gameObject]; continue; }
                 string name = d.name; tip.detail = () => name;
                 var proto = protos?.FirstOrDefault(p => p != null && p.gameplayId == id);
                 if (icons.TryGetValue(d.ToString(), out Sprite sp) && sp != null) img.sprite = sp;
-                else if (proto != null && UIPreviewGenerator._ != null) UIPreviewGenerator._.StartCoroutine(Icon(proto, d, img));
+                else iconQueue.Add((id, d, img));
+            }
+            if (iconQueue.Count > 0 && !photographing && UIPreviewGenerator._ != null) UIPreviewGenerator._.StartCoroutine(Photograph());
+        }
+
+        // one picture at a time (the icon stage is shared), kept on disk by the species' description
+        static readonly List<(int id, Def d, UnityEngine.UI.Image img)> iconQueue = new();
+        static bool photographing;
+        static IEnumerator Photograph()
+        {
+            photographing = true;
+            try
+            {
+                string folder = System.IO.Path.Combine(Application.persistentDataPath, "Cityworks", "flora-icons"); System.IO.Directory.CreateDirectory(folder);
+                while (iconQueue.Count > 0)
+                {
+                    var (id, d, img) = iconQueue[0]; iconQueue.RemoveAt(0);
+                    string key = d.ToString(), file = System.IO.Path.Combine(folder, Hash(key) + ".png");
+                    if (!icons.ContainsKey(key) && System.IO.File.Exists(file))
+                    {
+                        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                        if (tex.LoadImage(System.IO.File.ReadAllBytes(file))) icons[key] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+                    }
+                    if (!icons.ContainsKey(key))
+                    {
+                        var proto = VPIGFloraManager._?.prototypes?.FirstOrDefault(p => p != null && p.gameplayId == id); if (proto == null) continue;
+                        yield return Icon(proto, d, null);
+                        if (icons.TryGetValue(key, out Sprite got) && got != null) try { System.IO.File.WriteAllBytes(file, got.texture.EncodeToPNG()); } catch (Exception e) { CityworksMod.Instance.LogWarning("Flora icon: " + e.Message); }
+                    }
+                    if (img != null && icons.TryGetValue(key, out Sprite sp) && sp != null && ((bySlot.TryGetValue(id, out Def now) || extra.TryGetValue(id, out now)) && now.ToString() == key)) img.sprite = sp;
+                }
+            }
+            finally { photographing = false; }
+        }
+
+        static string Hash(string s) { using var md5 = System.Security.Cryptography.MD5.Create(); return BitConverter.ToString(md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s))).Replace("-", ""); }
+
+        // ------------------------------------------------------------------ every theme's trees in the tree tool, on any map
+        // Each theme's tree species is also added as a species of its own after the game's (before the game counts its
+        // species at the first city load), so the tree tool lists them all whatever the map's theme. The save keeps a species
+        // number per tree, so numbers stay put: flora-ids.txt lists the names in number order and new species go at the end.
+        // A name no theme has any more keeps its number with the game's MiddleMan as a stand-in.
+        const string Prefix = "Cityworks ";
+        static readonly Dictionary<int, Def> extra = new();
+        public static IReadOnlyDictionary<int, Def> Added => extra;
+        public static void AddAll()
+        {
+            var mgr = VPIGFloraManager._; var fm = FloraMatrix._;
+            if (mgr?.prototypes == null || mgr.prototypes.Count == 0 || fm == null) return;
+            var protos = mgr.prototypes;
+            if (protos.Any(p => p != null && p.prototypeName != null && p.prototypeName.StartsWith(Prefix))) return;
+            if (Traverse.Create(fm).Field("vpigTypesRegistered").GetValue<bool>()) { CityworksMod.Instance.LogWarning("Theme trees: the game counted its species already, none added"); return; }
+            var t0 = System.Diagnostics.Stopwatch.StartNew();
+            extra.Clear();
+            var all = new List<(Def d, string dir)>();
+            foreach (var t in MapTheme.Themes)
+                foreach (Def d in t.species ?? new Def[0])
+                    if (d.mesh != "boulder" && !all.Any(a => a.d.name == d.name)) all.Add((d, t.dir));
+            string idFile = System.IO.Path.Combine(Application.persistentDataPath, "Cityworks", "flora-ids.txt");
+            var names = System.IO.File.Exists(idFile) ? System.IO.File.ReadAllLines(idFile).Where(l => l.Trim() != "").ToList() : new List<string>();
+            foreach (var a in all) if (!names.Contains(a.d.name)) names.Add(a.d.name);
+            int first = protos.Count;
+            if (first + names.Count > 250) { CityworksMod.Instance.LogWarning($"Theme trees: {names.Count} would pass the game's 255 species"); return; }
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(idFile)); System.IO.File.WriteAllLines(idFile, names);
+            int Find(string n) { for (int i = 0; i < first; i++) if (protos[i]?.prototypeName == n) return i; return -1; }
+            string keep = dir;
+            try
+            {
+                for (int k = 0; k < names.Count; k++)
+                {
+                    var (d, tdir) = all.FirstOrDefault(a => a.d.name == names[k]);
+                    int f = d == null ? -1 : Find(d.from);
+                    VPIGFloraPrototype p;
+                    if (d == null || f < 0 || protos[f].category != FloraType.Category.Tree)
+                    {
+                        if (d != null) CityworksMod.Instance.LogWarning($"Theme tree {d.name}: source '{d.from}' is not a tree species");
+                        p = (VPIGFloraPrototype)typeof(object).GetMethod("MemberwiseClone", Any).Invoke(protos[Math.Max(0, Find("MiddleMan"))], null);
+                        d = null;
+                    }
+                    else { dir = tdir ?? ""; p = Make(protos[f], protos[f], d); }
+                    p.gameplayId = first + k; p.prototypeName = Prefix + names[k];
+                    protos.Add(p);
+                    if (d != null) extra[p.gameplayId] = d;
+                }
+            }
+            finally { dir = keep; }
+            CityworksMod.Instance.Log($"Theme trees: {extra.Count} species of their own (ids {first}-{protos.Count - 1}) in {t0.ElapsedMilliseconds} ms");
+        }
+
+        // the game's species count is taken here (Awake and the first city load): the theme trees go in before it
+        [HarmonyPatch(typeof(FloraMatrix), nameof(FloraMatrix.Initialize))]
+        static class AddAllInit { static void Prefix() { try { AddAll(); } catch (Exception e) { CityworksMod.Instance.LogError("Theme trees: " + e); } } }
+        [HarmonyPatch(typeof(FloraMatrix), nameof(FloraMatrix.PopulateWorld))]
+        static class AddAllPopulate { static void Prefix() { try { AddAll(); } catch (Exception e) { CityworksMod.Instance.LogError("Theme trees: " + e); } } }
+
+        // the menu: the game would photograph every added species on the load screen; Cityworks gives each a copy of its
+        // source's button at once and photographs it after the load (RefreshMenu)
+        [HarmonyPatch(typeof(UIPreviewGenerator), nameof(UIPreviewGenerator.GenerateFloraPreviewsCoroutine))]
+        static class MenuSkipAdded { static void Prefix(ref List<VPIGFloraPrototype> prototypes) { if (extra.Count > 0 && prototypes != null) prototypes = prototypes.Where(p => p == null || !extra.ContainsKey(p.gameplayId)).ToList(); } }
+
+        static void AddButtons()
+        {
+            Transform box = MainInterface._?.floraUIRectTransform; if (box == null || extra.Count == 0) return;
+            var protos = VPIGFloraManager._?.prototypes; if (protos == null) return;
+            foreach (var kv in extra)
+            {
+                if (box.Find("flora_" + kv.Key) != null) continue;
+                int src = -1; for (int i = 0; i < protos.Count; i++) if (protos[i]?.prototypeName == kv.Value.from) { src = i; break; }
+                Transform from = box.Find("flora_" + src) ?? box.Cast<Transform>().FirstOrDefault(c => c.name.StartsWith("flora_"));
+                if (from == null) return;
+                GameObject b = UnityEngine.Object.Instantiate(from.gameObject, box);
+                b.name = "flora_" + kv.Key;
             }
         }
 
@@ -150,7 +268,7 @@ namespace Cityworks
         static class MenuHook
         {
             static void Postfix(ref System.Collections.IEnumerator __result) => __result = Then(__result);
-            static System.Collections.IEnumerator Then(System.Collections.IEnumerator e) { while (e.MoveNext()) yield return e.Current; RefreshMenu(); }
+            static System.Collections.IEnumerator Then(System.Collections.IEnumerator e) { while (e.MoveNext()) yield return e.Current; try { AddButtons(); } catch (Exception x) { CityworksMod.Instance.LogError("Theme trees menu: " + x); } RefreshMenu(); }
         }
 
         // The game's own load steps again (VPIGFloraManager.FinalizeRenderer), minus AllocateStorage, which would drop the placed trees
@@ -217,10 +335,10 @@ namespace Cityworks
             string lod = System.IO.Path.ChangeExtension(file, null) + "_lod.png";
             if (System.IO.File.Exists(System.IO.Path.Combine(dir, lod)) && AlbedoProps.Any(p => src != null && src.HasProperty(p) && src.GetTexture(p) is Texture t && t.width <= 1024))
                 file = lod;
-            Texture2D tex = MapTheme.Png(dir, file, false);
+            Texture2D tex = MapTheme.Png(dir, file, false, true);
             if (tex == null) return src;
             string nfile = System.IO.Path.ChangeExtension(file, null) + "_n.png";
-            Texture2D nrm = System.IO.File.Exists(System.IO.Path.Combine(dir, nfile)) ? MapTheme.Png(dir, nfile, true) : null;
+            Texture2D nrm = System.IO.File.Exists(System.IO.Path.Combine(dir, nfile)) ? MapTheme.Png(dir, nfile, true, true) : null;
             tex.wrapMode = TextureWrapMode.Clamp; if (nrm != null) nrm.wrapMode = TextureWrapMode.Clamp;
             var m = new Material(src) { name = src.name + " (" + species + ")" };
             string was = "";

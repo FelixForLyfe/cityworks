@@ -197,6 +197,7 @@ namespace Cityworks
             if (cButton != null && zoneButtons.TryGetValue(RCI.O, out Button oButton))
                 buttons[RCI.O] = CloneZoneButton(cButton, "Cityworks Mixed Offices", 2, () => Click(RCI.O), "Mixed: shops on the ground floor, offices above (Cityworks)", "C+O", oButton);
             ZonePicker.AddButton(rButton, buttons.Count + 1);
+            try { ToolPicker.AddButtons(); } catch (Exception e) { CityworksMod.Instance.LogError("Road and utility pickers: " + e); }
             CityworksMod.Instance.Log("Mixed buttons beside " + string.Join(", ", zoneButtons.OrderBy(kv => kv.Key).Select(kv => kv.Key + "@" + ((RectTransform)kv.Value.transform).anchoredPosition)) + "; parent " + rButton.transform.parent.name);
             Tint();
         }
@@ -354,6 +355,14 @@ namespace Cityworks
 {
     // Mixed lots show no game brand signs: their shop fronts carry Cityworks' own (Signage.cs), and C+O offices would
     // otherwise hang office signs on the shop sign spots
+    // A lot type without a sign brand (waterworks, power, waste) on a building with sign spots (a content pack's): the game
+    // asks for a sign of no brand and the build stops there, before the lot's trees are planted. No brand: no sign.
+    [HarmonyPatch(typeof(PropsLibrary), nameof(PropsLibrary.GetSign))]
+    static class NoBrandNoSignPatch
+    {
+        static bool Prefix(BrandSet set, ref GameObject __result) { if (set != null) return true; __result = null; return false; }
+    }
+
     [HarmonyPatch(typeof(LotProping), "BlockShowsSigns")]
     static class MixedNoGameSignsPatch
     {

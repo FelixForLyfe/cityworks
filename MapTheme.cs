@@ -107,13 +107,18 @@ namespace Cityworks
 
         // A theme's own ground texture (PNG next to its json), loaded once; normal maps are linear
         static readonly Dictionary<string, Texture2D> pngs = new();
-        internal static Texture2D Png(string dir, string file, bool linear)
+        internal static Texture2D Png(string dir, string file, bool linear, bool compress = false)
         {
             string path = Path.GetFullPath(Path.Combine(dir ?? "", file));
             if (pngs.TryGetValue(path, out Texture2D done) && done != null) return done;
             if (!File.Exists(path)) { CityworksMod.Instance.LogWarning($"Map theme {current}: no texture {path}"); return null; }
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true, linear) { name = Path.GetFileNameWithoutExtension(path), wrapMode = TextureWrapMode.Repeat, anisoLevel = 4 };
-            tex.LoadImage(File.ReadAllBytes(path), true);
+            tex.LoadImage(File.ReadAllBytes(path), !compress);
+            if (compress)
+            {   // tree pictures as DXT5, as the game keeps its own: a 2048 px one takes 5 MB of video memory instead of 21
+                if (tex.width % 4 == 0 && tex.height % 4 == 0) tex.Compress(false);
+                tex.Apply(false, true);
+            }
             return pngs[path] = tex;
         }
 

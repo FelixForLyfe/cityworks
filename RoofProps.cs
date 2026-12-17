@@ -7,7 +7,8 @@ using UnityEngine;
 // random prop of the lot's estate, its own antennas, air-conditioning units and tanks included, which clash with (and
 // poke through) a pack's roofs and walls. On a lot drawn in a mod style Cityworks swaps such a game prop for a mod prop
 // of the same kind that fits the same slot (same estate, no bigger, house-only rules kept), picked from the prop's
-// position so it stays the same on every load. With no mod prop that fits, the spot stays empty.
+// position so it stays the same on every load. With no mod prop that fits, the spot stays empty. A spot the game has
+// no prop for at all (it would place its cardboard placeholder box) stays empty on every lot.
 namespace Cityworks
 {
     internal static class RoofProps
@@ -46,6 +47,7 @@ namespace Cityworks
         // false: leave the spot empty
         public static bool Swap(LotUnit lu, ref GameObject prop, ref Matrix4x4 matrix, int propSize)
         {
+            if (prop != null && prop == PropsLibrary._?.PropMissing) return false;   // the game found no prop for the spot (pack houses have roof spots its small homes lack): no cardboard box
             if (prop == null || !ModStyle(lu)) return true;
             Index();
             if (modProps.Contains(prop) || !defs.TryGetValue(prop, out PropDefinition had)) return true;

@@ -5,6 +5,7 @@ using System.Linq;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
+using Dreamteck.Splines;
 
 namespace Cityworks
 {
@@ -155,14 +156,14 @@ namespace Cityworks
     [HarmonyPatch(typeof(ToolManager), nameof(ToolManager.SwitchTool))]
     static class ZoneMemorySwitchPatch
     {
-        static void Prefix() { ZonePicker.Stop(); ZoneMemory.Save(); ZoneStyles.ClearLandmark(); }
+        static void Prefix() { ZonePicker.Stop(); ToolPicker.Stop(); ZoneMemory.Save(); ZoneStyles.ClearLandmark(); }
         static void Postfix(string buttonClicked) { if (buttonClicked == "Lot") ZoneMemory.Restore(); }
     }
 
     [HarmonyPatch(typeof(ToolManager), nameof(ToolManager.CloseTools))]
     static class ZoneMemoryClosePatch
     {
-        static void Prefix() { ZonePicker.Stop(); ZoneMemory.Save(); ZoneStyles.ClearLandmark(); }
+        static void Prefix() { ZonePicker.Stop(); ToolPicker.Stop(); ZoneMemory.Save(); ZoneStyles.ClearLandmark(); }
     }
 
     // The picker beside the zone buttons: click it, then a building, and the zoning panel takes that lot's settings
@@ -312,6 +313,96 @@ namespace Cityworks
             try { ZonePicker.Step(); } catch (Exception e) { CityworksMod.Instance.LogError("Picker: " + e); ZonePicker.Stop(); }
             return false;
         }
+    }
+
+    // The same picker in the road and utilities menus: click it, then a road (the road tool takes its type and width), a bus
+    // depot or a utility building (its button, with that lot's size and palette)
+    internal static class ToolPicker
+    {
+        public static bool Picking { get; private set; }
+        static int pickedFrame = -1;
+        static readonly List<(Button b, Image ring)> buttons = new();
+
+        // copies of the zoning picker, in the slot left of each menu's first button
+        public static void AddButtons()
+        {
+            buttons.Clear();
+            ToolManager tm = ToolManager._; Button zp = ZonePicker.Button;
+            if (tm == null || zp == null) return;
+            RectTransform zr = (RectTransform)zp.transform;
+            RectTransform zFirst = tm.zoningButtons.Where(z => z != null && z.transform.parent == zp.transform.parent).Select(z => (RectTransform)z.transform).OrderBy(z => z.anchoredPosition.x).FirstOrDefault();
+            if (zFirst == null) return;
+            foreach (GameObject row in new[] { tm.transportParent, tm.utilityParent })
+            {
+                if (row == null) continue;
+                Transform old = row.transform.Find("Cityworks Picker"); if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+                RectTransform first = row.GetComponentsInChildren<Button>(true).Where(b => b.transform.parent == row.transform && !b.name.StartsWith("Cityworks"))
+                    .Select(b => (RectTransform)b.transform).OrderBy(b => b.anchoredPosition.x).FirstOrDefault();
+                if (first == null) continue;
+                GameObject go = UnityEngine.Object.Instantiate(zp.gameObject, row.transform, false); go.name = "Cityworks Picker";
+                var rt = (RectTransform)go.transform; rt.anchoredPosition = zr.anchoredPosition + (first.anchoredPosition - zFirst.anchoredPosition);
+                Button b = go.GetComponent<Button>(); b.onClick = new Button.ButtonClickedEvent(); b.onClick.AddListener(Toggle);
+                Image ring = go.transform.Find("Cityworks ring")?.GetComponent<Image>(); if (ring != null) ring.enabled = false;
+                SGModUIResources.SetTooltip(b, row == tm.transportParent ? "Picker: click a road or depot to build like it (Cityworks)" : "Picker: click a utility to build like it (Cityworks)");
+                buttons.Add((b, ring));
+            }
+        }
+
+        static void Toggle() { Picking = !Picking; Tint(); }
+        public static void Stop() { if (!Picking) return; Picking = false; Tint(); }
+        static void Tint() { foreach (var (b, ring) in buttons) if (ring != null) ring.enabled = Picking; else if (b != null) b.image.color = Picking ? ColorManager._.lightBlueSG : Color.white; }
+
+        // the tools under the menu skip their frame while picking, and in the frame of the pick (their click is the pick)
+        public static bool Blocks => Picking || Time.frameCount == pickedFrame;
+
+        public static void Step()
+        {
+            if (!Picking) return;
+            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1)) { Stop(); return; }
+            if (!Input.GetMouseButtonDown(0) || Raycaster.overUI) return;
+            pickedFrame = Time.frameCount; Stop();
+            LotUnit lot = Raycaster.targetLot;
+            if (lot?.data != null && lot.rci == RCI.S && Menu((ServiceType)lot.data.service) is (string main, Button b))
+            {
+                Open(main); b.onClick.Invoke();
+                LotDesigner d = LotDesigner._; d.lotWidth.value = lot.data.xSize; d.lotDepth.value = lot.data.zSize; d.colorDropdown.value = lot.data.colors[0].Item1;
+                CityworksMod.Instance.Log($"Picker: {(ServiceType)lot.data.service} lot {lot.data.lotIndex}, {lot.data.xSize}x{lot.data.zSize}");
+            }
+            else if (Raycaster.targetObject is SplineComputer sc && sc.roadData != null)
+                PickRoad(sc.roadData);
+        }
+
+        // the menu and button that build a service: depots in the road menu, power, water and waste in utilities
+        static (string, Button)? Menu(ServiceType s)
+        {
+            ToolManager tm = ToolManager._;
+            foreach (var (main, row) in new[] { ("Road", tm.transportParent), ("Utility", tm.utilityParent) })
+                if (row != null && row.transform.Find(s.ToString())?.GetComponent<Button>() is Button b) return (main, b);
+            return null;
+        }
+
+        static void Open(string main) { if (ToolManager._.openMainTool != main) ToolManager._.SwitchTool(main); }
+
+        public static void PickRoad(RoadData rd)
+        {
+            RoadMesh rm = rd.RoadMesh();
+            Open("Road"); ToolManager._.transportParent.transform.Find("RoadTool")?.GetComponent<Button>()?.onClick.Invoke();
+            RoadDesigner des = RoadTool._.roadDesigner;
+            Traverse.Create(des).Field("wantedLane").SetValue(rm.laneType); Traverse.Create(des).Field("wantedSidewalk").SetValue(rm.sidewalkType);
+            des.UpdateRoadWidth(rd.halfSize * 2);
+            if (des.rd.roadMeshIndex != rd.roadMeshIndex)
+            {   // two road types alike in lanes and sidewalks (a mod's): take the picked one itself
+                des.rd = des.RoadMeshToRoadData(rd.roadMeshIndex, rd.halfSize);
+                RoadTool._.roadTypes.LoadRoadType(des.rd, turnOnRoadTool: true);
+            }
+            CityworksMod.Instance.Log($"Picker: road {rd.halfSize * 2} m, {rm.laneType}/{rm.sidewalkType}, mesh {rd.roadMeshIndex} (got {des.rd.roadMeshIndex})");
+        }
+    }
+
+    [HarmonyPatch] static class ToolPickerBlockPatch
+    {
+        static IEnumerable<System.Reflection.MethodBase> TargetMethods() => new[] { typeof(RoadTool), typeof(RoadEditor), typeof(TransitTool), typeof(TransitStats), typeof(LotTool) }.Select(t => (System.Reflection.MethodBase)AccessTools.Method(t, "Update")).Where(m => m != null);
+        static bool Prefix() => !ToolPicker.Blocks;
     }
 
     // The game forgets each lot's footprint slider on load (LotUnit.footprint is not saved): Cityworks saves it beside the city

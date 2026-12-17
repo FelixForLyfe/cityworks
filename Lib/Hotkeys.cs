@@ -62,6 +62,7 @@ namespace Cityworks
 
         internal static void Tick()
         {
+            if (keys.Count == 0 || UnityEngine.EventSystems.EventSystem.current == null) return;     // the game's key check reads it: none while loading
             for (int i = 0; i < keys.Count; i++)
             {
                 var h = keys[i];

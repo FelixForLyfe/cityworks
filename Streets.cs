@@ -95,7 +95,7 @@ namespace Cityworks
             return (Vector3.zero, Vector3.forward);
         }
 
-        static bool IsRoad(SplineComputer s)
+        internal static bool IsRoad(SplineComputer s)
         {
             if (s == null || s.roadData == null) return false;
             try { return s.roadData.RoadMesh().laneType != LaneType.Walkway; } catch { return true; }

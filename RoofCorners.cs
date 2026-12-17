@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Dreamteck.Splines;
 using HarmonyLib;
 using UnityEngine;
 
@@ -20,13 +21,15 @@ namespace Cityworks
         {
             public readonly Dictionary<int, Variant> variants = new Dictionary<int, Variant>();      // key (sub, shape, mask)
             public Matrix4x4 conv = Matrix4x4.identity;                                               // Blender frame -> block mesh
-            public static int Key(int sub, int shape, int mask) => (sub * 8 + shape) * 16 + mask;
+            public bool rounds;                                                                        // has rounded street corners (mask 16)
+            public static int Key(int sub, int shape, int mask) => (sub * 8 + shape) * 32 + mask;
         }
 
         internal static readonly Dictionary<string, string> itemFolder = new Dictionary<string, string>();      // item name -> mod folder (Signage reads it too)
         static readonly Dictionary<(BuildingSets, int), Family> bySet = new Dictionary<(BuildingSets, int), Family>();
         static readonly Dictionary<string, Family> byFile = new Dictionary<string, Family>();
-        public static int Swapped, Blocks, WallMismatch;
+        public static int Swapped, Blocks, WallMismatch, Rounded;
+        internal static LotUnit RoundLot;          // the last lot that took a rounded street corner
         static bool quiet;
         public static readonly Dictionary<LotUnit, int> Lots = new Dictionary<LotUnit, int>();       // lots drawn with valley blocks
 
@@ -39,7 +42,7 @@ namespace Cityworks
         public static void CatalogBuilt(VPIGCatalog catalog, Assets assets)
         {
             int sets = 0, meshes = 0;
-            byFile.Clear(); bySet.Clear();      // a new catalog (next city load) has none of the last one's geometry ids
+            byFile.Clear(); bySet.Clear(); ForgetCorners();      // a new catalog (next city load) has none of the last one's geometry ids
             foreach (BuildingSets fam in assets.allBuildingSets)
             {
                 if (fam?.lod0Sets == null) continue;
@@ -114,6 +117,7 @@ namespace Cityworks
                 if (e.mask == 0) continue;
                 int key = Family.Key(e.sub, e.shape, e.mask);
                 if (!f.variants.TryGetValue(key, out Variant v)) f.variants[key] = v = new Variant();
+                if ((e.mask & Round) != 0) f.rounds = true;
                 Mesh mesh = Build(e.data, f.conv, flipV, $"{name} s{e.sub} shape{e.shape} corners{e.mask} LOD{e.lod}");
                 int id = catalog.GetOrAddGeometry(mesh, mesh.name); meshes++;
                 if (e.lod == 0) { v.id0 = id; v.drops = Array.ConvertAll(e.drops, p => (Vector3)f.conv.MultiplyPoint3x4(p)); }
@@ -209,11 +213,63 @@ namespace Cityworks
         // ---------------------------------------------------------------- which corners of a block are inner corners
         static readonly (int sx, int sy, int bit)[] Corners = { (1, 1, 1), (1, -1, 2), (-1, -1, 4), (-1, 1, 8) };
 
+        // Rounded street corners (Eckhaus): an L block whose two walls both face a road gets the pack's bent block (mask
+        // bit 16), on every floor and the roof. Lots in a row keep their square corners where they meet a neighbour.
+        internal const int Round = 16;
+        static readonly Dictionary<(LotUnit, int, int), bool> roundCache = new Dictionary<(LotUnit, int, int), bool>();
+        static Bounds[] roadBounds;
+        internal static void ForgetCorners() { roundCache.Clear(); roadBounds = null; }
+
+        static bool StreetCorner(LotUnit lu, BlockData bd, Family f, Quaternion rot)
+        {
+            if (roundCache.TryGetValue((lu, bd.x, bd.z), out bool hit)) return hit;
+            hit = false;
+            var tile = lu.data.grid[bd.x, bd.z];
+            if (tile.exists && RoadManager.allRoads != null)
+            {
+                Vector3 c = tile.position, a = Flat(rot * f.conv.MultiplyVector(Vector3.left)), b = Flat(rot * f.conv.MultiplyVector(Vector3.down));
+                hit = FacesRoad(c + a * 3f, a) && FacesRoad(c + b * 3f, b);
+            }
+            roundCache[(lu, bd.x, bd.z)] = hit;
+            return hit;
+        }
+        static Vector3 Flat(Vector3 v) { v.y = 0f; return v.normalized; }
+
+        // a road out in front of this wall (within 60 degrees of its outward normal) and no more than 14 m from it
+        static bool FacesRoad(Vector3 wall, Vector3 normal)
+        {
+            SplineComputer[] roads = RoadManager.allRoads;
+            if (roadBounds == null || roadBounds.Length != roads.Length)
+            {
+                roadBounds = new Bounds[roads.Length];      // a Bezier lies inside its control points: a cheap test before Project
+                for (int i = 0; i < roads.Length; i++)
+                {
+                    if (roads[i] == null || !Streets.IsRoad(roads[i])) { roadBounds[i] = new Bounds(Vector3.one * 1e9f, Vector3.zero); continue; }
+                    SplinePoint[] pts = roads[i].GetPoints();
+                    var bb = new Bounds(pts[0].position, Vector3.zero);
+                    foreach (SplinePoint q in pts) { bb.Encapsulate(q.position); bb.Encapsulate(q.tangent); bb.Encapsulate(q.tangent2); }
+                    bb.Expand(new Vector3(30f, 1e6f, 30f));
+                    roadBounds[i] = bb;
+                }
+            }
+            for (int i = 0; i < roads.Length; i++)
+            {
+                SplineComputer road = roads[i];
+                if (!roadBounds[i].Contains(wall)) continue;
+                SplineSample s = road.Project(wall);
+                Vector3 d = s.position - wall; d.y = 0f;
+                float m = d.magnitude;
+                if (m < 14f && Vector3.Dot(d, normal) > 0.5f * m) return true;
+            }
+            return false;
+        }
+
         public static Variant VariantFor(LotUnit lu, BlockData bd, int setIndex, int subSet, BuildingSets fam)
         {
-            if (bd.roof <= 0 || bd.shape > 4 || !bySet.TryGetValue((fam, setIndex), out Family f)) return null;
-            int valid = bd.shape == 3 ? 3 : bd.shape == 1 ? 1 : bd.shape == 4 ? 15 : 0;       // I: +X corners, L: +X+Y, O: all
-            if (valid == 0) return null;
+            if (bd.shape > 4 || !bySet.TryGetValue((fam, setIndex), out Family f)) return null;
+            int valid = bd.roof <= 0 ? 0 : bd.shape == 3 ? 3 : bd.shape == 1 ? 1 : bd.shape == 4 ? 15 : 0;       // I: +X corners, L: +X+Y, O: all
+            bool canRound = f.rounds && bd.shape == 1;
+            if (valid == 0 && !canRound) return null;
             if (!quiet) Blocks++;
             int sec = Section(lu, bd), mask = 0;
             Quaternion rot = lu.data.lotRotation * Quaternion.Euler(0f, DataConverter.ByteToRotation(bd.rotationY), 0f);
@@ -238,8 +294,9 @@ namespace Cityworks
                 Vector2Int a = Step(new Vector3(sx, 0, 0)), b = Step(new Vector3(0, sy, 0));
                 if (Has(a) && Has(b) && !Has(a + b)) mask |= bit;
             }
+            if (canRound && StreetCorner(lu, bd, f, rot) && f.variants.ContainsKey(Family.Key(subSet, bd.shape, mask | Round))) mask |= Round;
             if (mask == 0 || !f.variants.TryGetValue(Family.Key(subSet, bd.shape, mask), out Variant v)) return null;
-            if (!quiet) { Swapped++; Lots.TryGetValue(lu, out int c); Lots[lu] = c + 1; }
+            if (!quiet) { Swapped++; Lots.TryGetValue(lu, out int c); Lots[lu] = c + 1; if ((mask & Round) != 0) { Rounded++; RoundLot = lu; } }
             return v;
         }
 
@@ -272,7 +329,6 @@ namespace Cityworks
             {
             foreach (BlockData bd in lu.data.blockData)
             {
-                if (bd.roof <= 0) continue;
                 int sub = building.GetSubSet(lu, bd.floorBLOCK, bd);
                 Variant v = VariantFor(lu, bd, setIndex, sub, fam);
                 if (v == null || v.drops.Length == 0) continue;
@@ -283,7 +339,7 @@ namespace Cityworks
             }
             finally { quiet = false; }       // counted when drawn, not here
             if (drops.Count == 0) return;
-            lu.pus.RemoveAll(pu => pu.propType == PropType.Roof && drops.Exists(d =>
+            lu.pus.RemoveAll(pu => drops.Exists(d =>
                 Mathf.Abs(d.y - pu.position.y) < 0.3f && new Vector2(d.x - pu.position.x, d.z - pu.position.z).sqrMagnitude < 0.01f));
         }
     }
@@ -319,7 +375,7 @@ namespace Cityworks
             LotUnit lu = RoofCorners.lastLu;
             if (lu?.data == null) return;
             BlockData bd = RoofCorners.lastBd;
-            if (bd.roof <= 0 || bd.shape != shape || RoofCorners.lastSub != subSet) return;
+            if (bd.shape != shape || RoofCorners.lastSub != subSet) return;
             try
             {
                 var v = RoofCorners.VariantFor(lu, bd, setIndex, subSet, family);

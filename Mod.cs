@@ -36,13 +36,6 @@ namespace Cityworks
             try { CwEvents.Install(); } catch (Exception e) { LogError("Library events: " + e); }
             MapTheme.RegisterPasses();
             Cw.Frame += ToolPicker.Step;
-            for (int i = 1; i <= 3; i++)
-            {   // game speed on 1, 2, 3 (the game's own are F1-F3); the zoning tool keeps 1-4 for lot depth and width
-                int s = i;
-                Hotkeys.Register(this, "speed" + s, "Game speed " + s, KeyCode.Alpha0 + s,
-                    when: () => DataUI._ != null && DataUI._.cityApproved && (ToolManager._ == null || ToolManager._.lotTool == null || !ToolManager._.lotTool.isActiveAndEnabled))
-                    .Pressed += () => { MainInterface._.SetGameSpeed(s); SFX._.PlayUI("speed" + s); };
-            }
             SGModAPI.LotRemoved += lot =>
             {
                 if (lot != null && lot.data != null) { ZoneStyles.Forget(lot.data.lotIndex); Mixed.Forget(lot.data.lotIndex); LotFootprints.saved.Remove(lot.data.lotIndex); }

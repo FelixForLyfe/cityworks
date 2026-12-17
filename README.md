@@ -1,6 +1,6 @@
 # Cityworks
 
-Cityworks is a modding library for [Citystate Metropolis](https://store.steampowered.com/app/2828020/Citystate_Metropolis/). On its own it adds pickers that copy a building's zoning, a road's kind or a utility building, a zoning panel that remembers your settings, and game speed on keys 1 to 3. Mods made with it switch on the rest: street names, house numbers, shop signs, Mixed zones, landmarks, map themes and more. A feature stays off until an installed mod asks for it.
+Cityworks is a modding library for [Citystate Metropolis](https://store.steampowered.com/app/2828020/Citystate_Metropolis/). On its own it adds pickers that copy a building's zoning, a road's kind or a utility building, and a zoning panel that remembers your settings. Mods made with it switch on the rest: street names, house numbers, shop signs, Mixed zones, landmarks, map themes and more. A feature stays off until an installed mod asks for it.
 
 Documentation: **https://felixforlyfe.github.io/cityworks/**
 

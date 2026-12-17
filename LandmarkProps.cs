@@ -81,8 +81,14 @@ namespace Cityworks
     {
         static void Postfix(GameObject __result)
         {
-            if (__result == null || LandmarkProps.MaterialOf(__result.GetComponent<MeshFilter>()?.sharedMesh) == null) return;
-            var r = __result.GetComponent<MeshRenderer>(); r.enabled = true; r.shadowCastingMode = ShadowCastingMode.On;
+            Mesh mesh = __result == null ? null : __result.GetComponent<MeshFilter>()?.sharedMesh;
+            Material mat = LandmarkProps.MaterialOf(mesh); if (mat == null) return;
+            // The game puts placed props on layer 11, which the camera drops past 1000 m; the prop stays there for picking
+            // and bulldozing, and a child on the default layer draws it as far as the landmark itself.
+            var go = new GameObject("Drawn (Cityworks)", typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(__result.transform, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.GetComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = ShadowCastingMode.On;
         }
     }
 

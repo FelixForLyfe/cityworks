@@ -21,7 +21,7 @@ namespace Cityworks
     {
         public static CityworksMod Instance;
 
-        [Serializable] public class Settings { public string streetNames = ""; public bool showStreetNames = true, showHouseNumbers = true; public string mapTheme = ""; }
+        [Serializable] public class Settings { public string streetNames = ""; public bool showStreetNames = true, showHouseNumbers = true, squareOnCurves = true; public string mapTheme = ""; }
         public static Settings settings = new Settings();
 
         public override void OnLoad()
@@ -83,6 +83,8 @@ namespace Cityworks
         public override void OnSettingsUI(SGModSettingsUI ui)
         {
             ui.AddHeader("Cityworks");
+            ui.AddToggle("Square buildings on the outside of bends", settings.squareOnCurves, on =>
+            { settings.squareOnCurves = on; SGModSettings.Save(this, settings); });
             bool names = CwFeatures.On(CwFeatures.StreetNames), numbers = CwFeatures.On(CwFeatures.HouseNumbers);
             if (!names && !numbers) { ui.AddHeader("Street names and house numbers come on with a mod that uses them."); return; }
             if (names) {
@@ -239,7 +241,11 @@ namespace Cityworks
         // A box like the palette's dropdown; a click opens a checklist of the game's own toggles under it: All styles,
         // Vanilla, then each mod (+/- folds it open) with its kinds. Ticking a mod ticks all its kinds.
         static readonly SortedDictionary<string, List<string>> packs = new();
-        static readonly HashSet<string> selected = new(), open = new();
+        // A mod may list its styles' eras (eras.txt beside mod.json: "<style>=<era>", oldest era first): its kinds then
+        // sort by era under a heading per era, and ticking a heading ticks every style of that era.
+        static readonly Dictionary<string, List<(string era, List<string> kinds)>> eras = new();
+        static readonly HashSet<string> selected = new(), open = new();     // open: unfolded mods (by name) and eras (by token)
+        static float keepScroll;
         static readonly List<(Toggle toggle, string pack, string token)> rows = new();
         static Button box;
         static TMP_Text caption;
@@ -285,9 +291,16 @@ namespace Cityworks
                     var (pack, kind) = Describe(s, shared); if (pack == null) continue;
                     if (!packs.TryGetValue(pack, out var kinds)) packs[pack] = kinds = new List<string>();
                     if (!kinds.Contains(kind)) kinds.Add(kind);
+                    int cut = s.name.IndexOf(" / ", StringComparison.Ordinal);
+                    if (!folders.ContainsKey(pack) && cut > 0 && RoofCorners.itemFolder.TryGetValue(s.name.Substring(cut + 3), out string folder)) folders[pack] = folder;
                 }
             }
             foreach (var kinds in packs.Values) kinds.Sort(StringComparer.CurrentCulture);
+            eras.Clear();
+            foreach (var p in packs)
+                try { if (folders.TryGetValue(p.Key, out string folder)) SortByEra(p.Key, p.Value, Path.Combine(folder, "eras.txt")); }
+                catch (Exception e) { CityworksMod.Instance.LogError("Style eras: " + e.Message); }
+            folders.Clear();
             names = new List<string> { "All styles", "Vanilla" }; tokens = new List<string> { "", "vanilla" };
             foreach (var p in packs)
             {
@@ -296,6 +309,38 @@ namespace Cityworks
             }
             SetBrush(brush);
         }
+
+        static readonly Dictionary<string, string> folders = new();
+
+        static void SortByEra(string pack, List<string> kinds, string path)
+        {
+            if (!File.Exists(path)) return;
+            var eraOf = new Dictionary<string, string>(); var order = new List<string>();
+            foreach (string line in File.ReadAllLines(path))
+            {
+                int eq = line.IndexOf('=');
+                if (eq <= 0 || line.StartsWith("#")) continue;
+                string era = line.Substring(eq + 1).Trim();
+                eraOf[line.Substring(0, eq).Trim()] = era;
+                if (!order.Contains(era)) order.Add(era);
+            }
+            string EraOf(string kind)      // a style with one palette shows as its full item name: try it without the last word too
+            {
+                if (eraOf.TryGetValue(kind, out string e)) return e;
+                int sp = kind.LastIndexOf(' ');
+                return sp > 0 && eraOf.TryGetValue(kind.Substring(0, sp), out e) ? e : null;
+            }
+            var groups = new List<(string era, List<string> kinds)>();
+            foreach (string era in order) groups.Add((era, kinds.Where(k => EraOf(k) == era).ToList()));
+            groups.Add(("Other", kinds.Where(k => EraOf(k) == null).ToList()));
+            groups.RemoveAll(g => g.kinds.Count == 0);
+            if (groups.Count == 0 || groups.Count == 1 && groups[0].era == "Other") return;
+            kinds.Clear(); foreach (var g in groups) kinds.AddRange(g.kinds);      // already alphabetical within an era
+            eras[pack] = groups;
+        }
+
+        static List<string> EraKinds(string pack, string era) =>
+            eras.TryGetValue(pack, out var g) ? g.FirstOrDefault(x => x.era == era).kinds ?? new List<string>() : new List<string>();
 
         // The brush from the ticks: a mod with every kind ticked becomes "pack:", so styles it adds later count too
         // leaving zoning, or ticking a style: the landmark brush goes
@@ -327,6 +372,11 @@ namespace Cityworks
                     var label = toggle.GetComponentInChildren<TextMeshProUGUI>(true);
                     if (label != null) label.text = on > 0 && on < packs[pack].Count ? pack + "  (" + on + " of " + packs[pack].Count + ")" : pack;
                 }
+                else if (token.StartsWith("era:"))
+                {
+                    var ks = EraKinds(pack, token.Substring(token.IndexOf('/') + 1));
+                    toggle.SetIsOnWithoutNotify(ks.Count > 0 && ks.All(k => selected.Contains("kind:" + pack + "/" + k)));
+                }
                 else toggle.SetIsOnWithoutNotify(selected.Contains(token));
             }
         }
@@ -335,6 +385,7 @@ namespace Cityworks
         {
             if (token.Length == 0) selected.Clear();                                         // All styles
             else if (token.StartsWith("pack:")) foreach (string k in packs[pack]) { if (on) selected.Add("kind:" + pack + "/" + k); else selected.Remove("kind:" + pack + "/" + k); }
+            else if (token.StartsWith("era:")) foreach (string k in EraKinds(pack, token.Substring(token.IndexOf('/') + 1))) { if (on) selected.Add("kind:" + pack + "/" + k); else selected.Remove("kind:" + pack + "/" + k); }
             else if (on) selected.Add(token); else selected.Remove(token);
             Sync();
         }
@@ -360,13 +411,21 @@ namespace Cityworks
             blocker.gameObject.AddComponent<Button>().onClick.AddListener(CloseMenu);
             blocker.gameObject.AddComponent<CloseWhenHidden>().owner = box.gameObject;
             blocker.SetAsLastSibling();
-            // The rows: All styles, Vanilla, each mod (+/- to fold) and, when open, its kinds
+            // The rows: All styles, Vanilla, each mod (+/- to fold) and, when open, its eras (+/- to fold) and kinds
             const float R = SGModUIResources.RowHeight;
             var lines = new List<(string pack, string token, string text)> { (null, "", "All styles"), (null, "vanilla", "Vanilla") };
             foreach (var p in packs)
             {
                 lines.Add((p.Key, "pack:" + p.Key, p.Key));
-                if (open.Contains(p.Key)) foreach (string k in p.Value) lines.Add((p.Key, "kind:" + p.Key + "/" + k, k));
+                if (!open.Contains(p.Key)) continue;
+                if (eras.TryGetValue(p.Key, out var groups))
+                    foreach (var g in groups)
+                    {
+                        string et = "era:" + p.Key + "/" + g.era;
+                        lines.Add((p.Key, et, g.era));
+                        if (open.Contains(et)) foreach (string k in g.kinds) lines.Add((p.Key, "kind:" + p.Key + "/" + k, k));
+                    }
+                else foreach (string k in p.Value) lines.Add((p.Key, "kind:" + p.Key + "/" + k, k));
             }
             float width = Mathf.Max(((RectTransform)box.transform).rect.width, 600f), height = Mathf.Min(lines.Count, 9) * R + 16;
             RectTransform panel = ui.CreatePanel(blocker, 0, 0, width, height);
@@ -374,18 +433,20 @@ namespace Cityworks
             foreach (var (pack, token, text) in lines)
             {
                 RectTransform row = SGModUIResources.AddRow(content, R);
-                float x = token.StartsWith("kind:") ? 2 * R : R;
-                if (token.StartsWith("pack:"))
+                bool byEra = pack != null && eras.ContainsKey(pack);
+                float x = token.StartsWith("era:") ? 2 * R : token.StartsWith("kind:") ? (byEra ? 3 * R : 2 * R) : R;
+                if (token.StartsWith("pack:") || token.StartsWith("era:"))
                 {
-                    string pk = pack;
-                    ui.CreateButton(row, open.Contains(pk) ? "-" : "+", 4, 4, R - 8, R - 8, () =>
-                    { if (!open.Remove(pk)) open.Add(pk); OpenMenu(); });
+                    string key = token.StartsWith("pack:") ? pack : token;        // a mod folds by its name, an era by its token
+                    ui.CreateButton(row, open.Contains(key) ? "-" : "+", x - R + 4, 4, R - 8, R - 8, () =>
+                    { if (!open.Remove(key)) open.Add(key); keepScroll = content.anchoredPosition.y; OpenMenu(); });
                 }
                 string pp = pack, tt = token;
                 Toggle toggle = ui.CreateToggle(row, text, false, x, 0, width - x - 24, on => Tick(pp, tt, on));
                 rows.Add((toggle, pack, token));
             }
             Sync();
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, keepScroll); keepScroll = 0;   // folding keeps the list where it was
             // Under the box, or above it when the screen ends first
             var corners = new Vector3[4]; ((RectTransform)box.transform).GetWorldCorners(corners);
             bool below = corners[0].y - height * root.scaleFactor >= 0;

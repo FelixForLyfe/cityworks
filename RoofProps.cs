@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
-// Roof props on mod building styles come from mods. The game fills every SG_Roof anchor with a random roof prop of
-// the lot's estate, its own antennas and units included, which clash with (and poke through) a pack's roofs. On a lot
-// drawn in a mod style Cityworks swaps a game roof prop for a mod roof prop that fits the same slot (same estate, no
-// bigger, house-only rules kept), picked from the prop's position so it stays the same on every load. With no mod roof
-// prop that fits, the game's pick stays.
+// Roof and wall props on mod building styles come from mods. The game fills every SG_Roof and SG_Facade anchor with a
+// random prop of the lot's estate, its own antennas, air-conditioning units and tanks included, which clash with (and
+// poke through) a pack's roofs and walls. On a lot drawn in a mod style Cityworks swaps such a game prop for a mod prop
+// of the same kind that fits the same slot (same estate, no bigger, house-only rules kept), picked from the prop's
+// position so it stays the same on every load. With no mod prop that fits, the spot stays empty.
 namespace Cityworks
 {
     internal static class RoofProps
@@ -25,9 +25,16 @@ namespace Cityworks
             foreach (PropDefinition d in SGModManager.ProceduralProps) if (d?.prefab != null) modProps.Add(d.prefab);
         }
 
-        static bool IsRoof(PropDefinition d) => d.propTypes != null && d.propTypes.Contains(PropType.Roof);
-        // a game prop that only ever sits on roofs: one also used on walls or the ground could be placed as those here
-        static bool RoofOnly(PropDefinition d) => IsRoof(d) && d.propTypes.TrueForAll(t => t == PropType.Roof);
+        // the kind of spot a game prop fills here: up on the building (above the lot's ground) a prop that may go on roofs
+        // is a roof prop, else one that may go on walls a wall prop (air-conditioning units list several kinds); on the
+        // ground, and on balconies, the game's props stay
+        static PropType? KindAt(PropDefinition d, bool up)
+        {
+            if (d.propTypes == null) return null;
+            if (d.propTypes.Contains(PropType.Roof) && (up || d.propTypes.TrueForAll(t => t == PropType.Roof))) return PropType.Roof;
+            if (d.propTypes.Contains(PropType.Facade) && (up || d.propTypes.TrueForAll(t => t == PropType.Facade))) return PropType.Facade;
+            return null;
+        }
 
         static bool ModStyle(LotUnit lu)
         {
@@ -36,16 +43,20 @@ namespace Cityworks
             return sets != null && lu.data.set[0] < sets.Length && sets[lu.data.set[0]] != null && !string.IsNullOrEmpty(sets[lu.data.set[0]].contentID);
         }
 
-        public static void Swap(LotUnit lu, ref GameObject prop, ref Matrix4x4 matrix, int propSize)
+        // false: leave the spot empty
+        public static bool Swap(LotUnit lu, ref GameObject prop, ref Matrix4x4 matrix, int propSize)
         {
-            if (prop == null || !ModStyle(lu)) return;
+            if (prop == null || !ModStyle(lu)) return true;
             Index();
-            if (modProps.Contains(prop) || !defs.TryGetValue(prop, out PropDefinition had) || !RoofOnly(had)) return;
+            if (modProps.Contains(prop) || !defs.TryGetValue(prop, out PropDefinition had)) return true;
+            PropType? kind = KindAt(had, matrix.m13 > lu.data.height + 2.5f);
+            if (kind == null) return true;
+            if (!had.propTypes.TrueForAll(t => t == kind.Value)) return false;     // it may stand on a balcony as well: a swap could put a roof prop there
             var fits = new List<PropDefinition>();
             foreach (PropDefinition d in SGModManager.ProceduralProps)
-                if (d?.prefab != null && IsRoof(d) && d.propSize <= Math.Max(propSize, had.propSize) && d.suitableEstates != null
-                    && d.suitableEstates.Contains(lu.estate) && (lu.isHouse || !d.houseOnly)) fits.Add(d);
-            if (fits.Count == 0) return;
+                if (d?.prefab != null && d.propTypes != null && d.propTypes.Contains(kind.Value) && d.propSize <= Math.Max(propSize, had.propSize)
+                    && d.suitableEstates != null && d.suitableEstates.Contains(lu.estate) && (lu.isHouse || !d.houseOnly)) fits.Add(d);
+            if (fits.Count == 0) return false;
             // undo the old prefab's own offset, then place the new one the way VPIGPropManager.Matrix does
             Transform t = prop.transform;
             Quaternion rot = matrix.rotation * Quaternion.Inverse(t.localRotation);
@@ -53,16 +64,17 @@ namespace Cityworks
             int pick = (int)((uint)(Mathf.RoundToInt(pos.x * 10f) * 73856093 ^ Mathf.RoundToInt(pos.z * 10f) * 19349663) % (uint)fits.Count);
             prop = fits[pick].prefab;
             matrix = VPIGPropManager.Matrix(prop, pos, rot);
+            return true;
         }
     }
 
     [HarmonyPatch(typeof(LotProping), "PlaceProp")]
     static class RoofPropsPlacePatch
     {
-        static void Prefix(LotUnit lu, ref GameObject prop, ref Matrix4x4 matrix, int propSize)
+        static bool Prefix(LotUnit lu, ref GameObject prop, ref Matrix4x4 matrix, int propSize)
         {
-            try { RoofProps.Swap(lu, ref prop, ref matrix, propSize); }
-            catch (Exception e) { CityworksMod.Instance.LogError("Roof props: " + e); }
+            try { return RoofProps.Swap(lu, ref prop, ref matrix, propSize); }
+            catch (Exception e) { CityworksMod.Instance.LogError("Roof props: " + e); return true; }
         }
     }
 }

@@ -41,6 +41,13 @@ namespace Cityworks
 
         public static bool IsMixedStyle(Set s) => s != null && !string.IsNullOrEmpty(s.contentID) && s.name.IndexOf("/ Mixed ", StringComparison.Ordinal) > 0;
 
+        // the lot is drawn in a Mixed style, however it got it (a style picker too): its shop rows belong on the ground floor
+        public static bool HasMixedStyle(LotUnit lot)
+        {
+            Set[] sets = lot?.data?.set == null ? null : Assets._.GetBuildingSets(lot)?.lod0Sets;
+            return sets != null && lot.data.set[0] < sets.Length && IsMixedStyle(sets[lot.data.set[0]]);
+        }
+
         // Which styles of the family a lot may use, or null when no rule applies (no Mixed styles here, not a home or office)
         public static bool[] Allowed(LotUnit lot, Set[] sets)
         {
@@ -303,7 +310,7 @@ namespace Cityworks
         }
         static void Postfix(LotUnit lu, int floorBLOCK, BlockData bd, ref byte __result)
         {
-            if (!Mixed.IsMixed(lu)) return;
+            if (!Mixed.IsMixed(lu) && !Mixed.HasMixedStyle(lu)) return;
             if (lu.isHouse) { if (__result >= 4) return; }
             else if (floorBLOCK != 0) { if (__result < 4) __result = (byte)(4 + __result % 2); return; }   // roof blocks too: theirs carry the row's walls
             string side = StreetSide[bd.rotationY & 3];
